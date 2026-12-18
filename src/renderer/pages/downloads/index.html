@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="nav.downloads">Downloads</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/page.css">
+  <style>
+    .dl { display: flex; align-items: center; gap: 14px; padding: 14px 14px 14px 16px; }
+    .dl + .dl { border-top: 1px solid var(--border); }
+    .dl .ficon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--bg-elev-2); color: var(--text-2); flex: none; position: relative; }
+    .dl .ficon .ext { position: absolute; bottom: -3px; right: -5px; font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 4px; background: var(--accent); color: #fff; text-transform: uppercase; max-width: 44px; overflow: hidden; }
+    .dl.done .ficon { color: var(--accent); }
+    .dl.failed .ficon { color: var(--danger); }
+    .dl .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+    .dl .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; }
+    a.name:hover { text-decoration: underline; }
+    .dl.failed .name, .dl.cancelled .name { color: var(--text-2); text-decoration: line-through; }
+    .dl .meta { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dl .meta .err { color: var(--danger); }
+    .dl .ctl { display: flex; gap: 4px; flex: none; }
+    .dl .progress { max-width: 420px; }
+  </style>
+  <script type="module" src="downloads.js"></script>
+</head>
+<body class="loading">
+  <div class="shell">
+    <nav class="side" id="side"></nav>
+    <div class="main">
+      <div class="main-inner">
+        <header class="page-head">
+          <h1 data-i18n="nav.downloads">Downloads</h1>
+          <label class="search-box"><span data-icon="search"></span><input id="filter" type="search" data-i18n-ph="downloads.search" spellcheck="false"></label>
+        </header>
+        <div class="toolbar">
+          <span class="grow"></span>
+          <button class="btn" id="open-folder"><span data-icon="folder" data-icon-class="icon icon-s"></span><span data-i18n="downloads.openFolder">Open downloads folder</span></button>
+          <button class="btn ghost" id="clear-all" data-i18n="downloads.clearAll">Clear all</button>
+        </div>
+        <div id="list"></div>
+        <div class="empty" id="empty" hidden>
+          <div data-icon="download"></div>
+          <h3 id="empty-title"></h3>
+          <p id="empty-text"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

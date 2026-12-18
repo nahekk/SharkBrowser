@@ -1,0 +1,82 @@
+# Keeps Shark on the newest Chromium.
+# Shark uses castLabs' build of Electron (ECS), which adds Widevine; stock Electron has none.
+# Every day this looks for a new stable castLabs release (tag vX.Y.Z+wvcus, each one ships a
+# newer Chromium). When there is one, it opens a pull request that bumps Electron and runs the checks.
+# Merge it and tag a release: installed copies of Shark then update automatically.
+name: Update Chromium
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Look for a newer castLabs Electron
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(node -p "require('electron/package.json').version")
+          latest=$(gh api 'repos/castlabs/electron-releases/releases?per_page=100' \
+            --jq '.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+\\+wvcus$"))' \
+            | sed 's/^v//' | sort -V | tail -n 1)
+          if [ -z "$latest" ]; then echo "::error::No castLabs release found"; exit 1; fi
+          newest=$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)
+          update=false
+          if [ "$latest" != "$current" ] && [ "$newest" = "$latest" ]; then update=true; fi
+          upstream=${latest%+wvcus}
+          chrome=$(curl -fsSL https://releases.electronjs.org/releases.json | node -e "
+            let s = ''; process.stdin.on('data', (d) => (s += d)).on('end', () => {
+              const r = JSON.parse(s).find((x) => x.version === process.argv[1]);
+              console.log(r ? r.chrome : 'unknown');
+            });" "$upstream")
+          {
+            echo "current=$current"
+            echo "latest=$latest"
+            echo "upstream=$upstream"
+            echo "chrome=$chrome"
+            echo "update=$update"
+          } >> "$GITHUB_OUTPUT"
+          echo "Electron $current -> $latest (Chromium $chrome), update: $update"
+
+      - name: Update Electron
+        if: steps.versions.outputs.update == 'true'
+        run: |
+          npm install --save-dev "electron@github:castlabs/electron-releases#v${{ steps.versions.outputs.latest }}"
+          node -p "require('electron/package.json').version"
+          npm run check
+
+      - name: Open pull request
+        if: steps.versions.outputs.update == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: update/electron-${{ steps.versions.outputs.upstream }}
+          # Commits carry the name of whoever owns the schedule (the repository owner), not a bot.
+          author: ${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>
+          committer: ${{ github.actor }} <${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com>
+          commit-message: 'Update Electron to ${{ steps.versions.outputs.latest }} (Chromium ${{ steps.versions.outputs.chrome }})'
+          title: 'Update Chromium to ${{ steps.versions.outputs.chrome }} (Electron ${{ steps.versions.outputs.latest }})'
+          body: |
+            castLabs Electron ${{ steps.versions.outputs.latest }} (Widevine) ships Chromium ${{ steps.versions.outputs.chrome }}.
+
+            - Electron release notes: https://releases.electronjs.org/release/v${{ steps.versions.outputs.upstream }}
+            - castLabs release: https://github.com/castlabs/electron-releases/releases/tag/v${{ steps.versions.outputs.latest }}
+            - `npm run check` passed.
+
+            Before merging, start the app once (`npm start`), open a few sites and play a Widevine video.
+            After merging, tag a release (`npm version patch && git push --follow-tags`) so users get the new Chromium.
+          labels: chromium

@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="tab.newTab">New Tab</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="newtab.css">
+  <script type="module" src="newtab.js"></script>
+</head>
+<body class="loading">
+  <div class="bg" aria-hidden="true">
+    <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+    <svg class="waves" viewBox="0 0 1440 200" preserveAspectRatio="none">
+      <path class="w1" d="M0 120 C 180 80 360 160 540 120 S 900 80 1080 120 S 1440 160 1620 120 S 1980 80 2160 120 S 2520 160 2880 120 V200 H0 Z"/>
+      <path class="w2" d="M0 150 C 200 120 400 180 600 150 S 1000 120 1200 150 S 1600 180 1800 150 S 2200 120 2400 150 S 2800 180 2880 150 V200 H0 Z"/>
+    </svg>
+  </div>
+
+  <header class="top">
+    <section id="stats" class="glass" hidden>
+      <div class="stats-head">
+        <img src="/assets/logo.svg" alt="">
+        <span data-i18n="ntp.statsTitle">Shark Shields</span>
+      </div>
+      <div class="stat-hero">
+        <div class="num" id="st-blocked">0</div>
+        <div class="lbl" data-i18n="ntp.blocked">Trackers &amp; ads blocked</div>
+      </div>
+      <div class="stat-grid">
+        <div><b id="st-bandwidth">0 B</b><span data-i18n="ntp.bandwidth">Bandwidth saved</span></div>
+        <div><b id="st-time">0 s</b><span data-i18n="ntp.time">Time saved</span></div>
+        <div><b id="st-https">0</b><span data-i18n="ntp.https">HTTPS upgrades</span></div>
+      </div>
+    </section>
+    <div class="spacer"></div>
+    <section id="clock" hidden>
+      <div class="time" id="time"></div>
+      <div class="date" id="date"></div>
+    </section>
+  </header>
+
+  <main class="center">
+    <div class="brand">
+      <h1 id="greeting" hidden></h1>
+    </div>
+
+    <form id="search" class="glass" autocomplete="off">
+      <svg class="s-ring" aria-hidden="true">
+        <defs><linearGradient id="s-ring-grad" x1="0" y1="0" x2="1" y2="0"><stop offset="0"/><stop offset="1"/></linearGradient></defs>
+        <rect pathLength="100"/>
+      </svg>
+      <span class="s-icon" data-icon="search"></span>
+      <input id="search-input" type="text" spellcheck="false">
+      <button type="button" class="engine" id="engine-btn" aria-haspopup="listbox"></button>
+      <div id="search-sugg" hidden></div>
+      <div id="engine-menu" role="listbox" hidden></div>
+    </form>
+
+    <section id="pins-section" class="tiles-section" hidden>
+      <div class="section-head"><span data-i18n="ntp.favorites">Favorites</span></div>
+      <div class="tiles" id="pins"></div>
+    </section>
+
+    <section id="top-section" class="tiles-section" hidden>
+      <div class="section-head"><span data-i18n="ntp.mostVisited">Most visited</span><button class="link" id="restore-hidden" hidden data-i18n="ntp.restoreHidden">Restore removed</button></div>
+      <div class="tiles" id="top"></div>
+    </section>
+
+    <section id="private-card" class="glass private-card" hidden></section>
+  </main>
+
+  <button id="support-btn" class="glass round-btn" data-icon="coffee" data-i18n-title="ntp.support"></button>
+  <aside id="support" class="glass" role="dialog" aria-labelledby="support-title" hidden>
+    <div class="sp-head">
+      <div class="sp-cup"><i data-icon="coffee"></i></div>
+      <div class="sp-titles"><div class="sp-title" id="support-title" data-i18n="ntp.support.title">A few words from the developer</div><div class="sp-sub" data-i18n="ntp.support.sub">Help · bugs · ideas</div></div>
+      <button class="icon-btn" id="support-close" data-icon="close" data-i18n-title="common.close"></button>
+    </div>
+    <p class="sp-p" data-i18n="ntp.support.help">Need help, found a bug, or have an idea for something to add or improve? Message me on Discord.</p>
+    <button type="button" class="sp-discord" id="support-discord">
+      <span class="sp-d-ic"><i data-icon="chat"></i></span>
+      <span class="sp-d-text"><b>@nah.og</b><span class="sp-d-sub" data-i18n="ntp.support.clickToCopy">Discord · click to copy</span></span>
+      <span class="sp-d-copy"><i data-icon="copy"></i></span>
+    </button>
+    <div class="sp-sep"></div>
+    <div class="sp-badges">
+      <span class="sp-badge"><i data-icon="heart"></i><span data-i18n="ntp.support.nonCommercial">Non-commercial</span></span>
+      <span class="sp-badge"><i data-icon="shieldCheck"></i><span data-i18n="ntp.support.noAds">Zero ads</span></span>
+    </div>
+    <p class="sp-p" data-i18n="ntp.support.about">Shark is a non-commercial browser with no ads at all.</p>
+    <p class="sp-p" data-i18n="ntp.support.donate">If you'd like to help cover server costs or buy me a coffee, message me on Discord too.</p>
+    <div class="sp-thanks"><i data-icon="coffee"></i><span data-i18n="ntp.support.thanks">Thanks for using Shark!</span></div>
+  </aside>
+  <button id="customize-btn" class="glass round-btn" data-icon="sliders" data-i18n-title="ntp.customize"></button>
+  <aside id="drawer" class="glass" hidden>
+    <div class="drawer-head"><span data-i18n="ntp.customize">Customize</span><button class="icon-btn" id="drawer-close" data-icon="close"></button></div>
+    <div class="drawer-section" data-i18n="ntp.background">Background</div>
+    <div class="swatches" id="swatches">
+      <button data-bg="ocean" class="sw sw-ocean"><span data-i18n="ntp.bg.ocean">Ocean</span></button>
+      <button data-bg="aurora" class="sw sw-aurora"><span data-i18n="ntp.bg.aurora">Aurora</span></button>
+      <button data-bg="sunset" class="sw sw-sunset"><span data-i18n="ntp.bg.sunset">Sunset</span></button>
+      <button data-bg="forest" class="sw sw-forest"><span data-i18n="ntp.bg.forest">Forest</span></button>
+      <button data-bg="midnight" class="sw sw-midnight"><span data-i18n="ntp.bg.midnight">Midnight</span></button>
+      <button data-bg="plain" class="sw sw-plain"><span data-i18n="ntp.bg.plain">Plain</span></button>
+      <button data-bg="custom" class="sw sw-custom" id="sw-custom"><i class="sw-plus" data-icon="image"></i><span data-i18n="ntp.bg.custom">Your image</span></button>
+    </div>
+    <div class="drawer-section" data-i18n="ntp.tileFont">Tile font</div>
+    <div class="font-picks" id="font-picks">
+      <button data-font="outfit" class="fp"><b>Aa</b><span>Outfit</span></button>
+      <button data-font="grotesk" class="fp"><b>Aa</b><span>Grotesk</span></button>
+      <button data-font="rounded" class="fp" style="font-family: Nunito"><b>Aa</b><span>Nunito</span></button>
+      <button data-font="system" class="fp"><b>Aa</b><span data-i18n="ntp.font.system">System</span></button>
+    </div>
+    <div class="drawer-section" data-i18n="ntp.tileSize">Tile size</div>
+    <div class="size-picks" id="size-picks">
+      <button data-size="small" data-i18n="ntp.size.small">Small</button>
+      <button data-size="medium" data-i18n="ntp.size.medium">Medium</button>
+      <button data-size="large" data-i18n="ntp.size.large">Large</button>
+    </div>
+    <div class="drawer-section" data-i18n="ntp.show">Show on new tab</div>
+    <label class="drawer-row"><span data-i18n="ntp.showStats">Shields statistics</span><span class="switch"><input type="checkbox" data-setting="newTab.showStats"></span></label>
+    <label class="drawer-row"><span data-i18n="ntp.showPinned">Favorites</span><span class="switch"><input type="checkbox" data-setting="newTab.showPinned"></span></label>
+    <label class="drawer-row"><span data-i18n="ntp.showTopSites">Most visited</span><span class="switch"><input type="checkbox" data-setting="newTab.showTopSites"></span></label>
+    <label class="drawer-row"><span data-i18n="ntp.showClock">Clock</span><span class="switch"><input type="checkbox" data-setting="newTab.showClock"></span></label>
+    <label class="drawer-row"><span data-i18n="ntp.showGreeting">Greeting</span><span class="switch"><input type="checkbox" data-setting="newTab.showGreeting"></span></label>
+    <a class="drawer-link" href="shark://settings/#newtab" data-i18n="ntp.moreSettings">More settings</a>
+  </aside>
+
+  <div id="pins-all-scrim" hidden>
+    <div id="pins-all" class="glass" role="dialog" aria-labelledby="pins-all-title">
+      <div class="pins-all-head"><span id="pins-all-title" data-i18n="ntp.allFavorites">All favorites</span><button type="button" class="icon-btn" id="pins-all-close" data-icon="close"></button></div>
+      <div class="tiles" id="pins-all-grid"></div>
+    </div>
+  </div>
+
+  <div id="dialog-scrim" hidden>
+    <form id="pin-dialog" class="dialog">
+      <h2 id="pin-dialog-title"></h2>
+      <label><span data-i18n="ntp.pinName">Name</span><input class="input" name="title" maxlength="80"></label>
+      <label><span data-i18n="ntp.pinUrl">Address</span><input class="input" name="url" required placeholder="https://"></label>
+      <div class="dialog-error" id="pin-error" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="pin-cancel" data-i18n="common.cancel">Cancel</button>
+        <button type="submit" class="btn primary" data-i18n="common.save">Save</button>
+      </div>
+    </form>
+  </div>
+</body>
+</html>

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Shark Browser</title>
+  <defs>
+    <linearGradient id="sea" gradientUnits="userSpaceOnUse" x1="16" y1="16" x2="496" y2="496">
+      <stop offset="0" stop-color="#0A1A3A"/>
+      <stop offset="0.55" stop-color="#0B4F9C"/>
+      <stop offset="1" stop-color="#16C6E8"/>
+    </linearGradient>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="360" cy="100" r="380">
+      <stop offset="0" stop-color="#7FE7FF" stop-opacity="0.5"/>
+      <stop offset="0.6" stop-color="#7FE7FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fin" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9F2FF"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect x="16" y="16" width="480" height="480" rx="116"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="16" y="16" width="480" height="480" fill="url(#sea)"/>
+    <rect x="16" y="16" width="480" height="480" fill="url(#glow)"/>
+    <!-- dorsal fin -->
+    <path d="M112 380C196 336 262 238 316 120C320 110 334 108 336 122C322 218 332 312 406 380Z" fill="url(#fin)"/>
+    <!-- water hides the fin base -->
+    <path d="M0 360H60C98 382 134 382 168 360C202 338 238 338 272 360C306 382 342 382 376 360C406 341 432 338 452 346L512 346V512H0Z" fill="url(#sea)"/>
+    <path d="M0 360H60C98 382 134 382 168 360C202 338 238 338 272 360C306 382 342 382 376 360C406 341 432 338 452 346L512 346V512H0Z" fill="url(#glow)"/>
+  </g>
+  <!-- waves -->
+  <path d="M60 360C98 382 134 382 168 360C202 338 238 338 272 360C306 382 342 382 376 360C406 341 432 338 452 346" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/>
+  <path d="M108 416C138 432 166 432 194 416C222 400 250 400 278 416C306 432 334 432 362 416C382 405 398 402 410 404" fill="none" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="16" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="nav.passwords">Passwords</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/page.css">
+  <link rel="stylesheet" href="passwords.css">
+  <script type="module" src="passwords.js"></script>
+</head>
+<body class="loading">
+  <div class="shell">
+    <nav class="side" id="side"></nav>
+    <div class="main">
+      <div class="main-inner">
+        <header class="page-head">
+          <h1 data-i18n="nav.passwords">Passwords</h1>
+          <label class="search-box" id="search-wrap"><span data-icon="search"></span><input id="filter" type="search" data-i18n-ph="passwords.search" spellcheck="false" autocomplete="off"></label>
+        </header>
+
+        <section id="locked" class="lock-card" hidden>
+          <div class="lock-art"><span data-icon="lock"></span></div>
+          <h2 data-i18n="passwords.lockedTitle">Your passwords are locked</h2>
+          <p data-i18n="passwords.lockedText">Enter your master password to see and use them.</p>
+          <form id="unlock-form" class="unlock-form">
+            <input class="input" id="unlock-input" type="password" autocomplete="off" data-i18n-ph="passwords.masterPassword">
+            <button class="btn primary" type="submit" data-i18n="passwords.unlockBtn">Unlock</button>
+          </form>
+          <div class="dialog-error" id="unlock-error" hidden data-i18n="passwords.wrongPassword">Wrong password.</div>
+        </section>
+
+        <div id="content" hidden>
+          <div class="tabs-row">
+            <div class="seg" id="tabs">
+              <button data-tab="logins" class="on"><span data-icon="key"></span><span data-i18n="passwords.tabPasswords">Passwords</span><span class="tab-count" id="count-logins"></span></button>
+              <button data-tab="addresses"><span data-icon="location"></span><span data-i18n="passwords.tabAddresses">Addresses</span><span class="tab-count" id="count-addresses"></span></button>
+              <button data-tab="checkup"><span data-icon="shieldCheck"></span><span data-i18n="passwords.tabCheckup">Checkup</span></button>
+              <button data-tab="settings"><span data-icon="settings"></span><span data-i18n="passwords.tabSettings">Settings</span></button>
+            </div>
+            <span class="grow"></span>
+            <button class="btn primary" id="add-btn"><span data-icon="plus" data-icon-class="icon icon-s"></span><span id="add-label" data-i18n="passwords.add">Add password</span></button>
+          </div>
+
+          <section class="tab-pane" id="pane-logins">
+            <div class="card list" id="logins"></div>
+            <div class="empty" id="logins-empty" hidden>
+              <div data-icon="key"></div>
+              <h3 id="logins-empty-title"></h3>
+              <p id="logins-empty-text"></p>
+            </div>
+          </section>
+
+          <section class="tab-pane" id="pane-addresses" hidden>
+            <div class="addr-grid" id="addresses"></div>
+            <div class="empty" id="addresses-empty" hidden>
+              <div data-icon="location"></div>
+              <h3 data-i18n="passwords.noAddresses">No saved addresses</h3>
+              <p data-i18n="passwords.noAddressesText">Save an address to fill shipping and contact forms in one click.</p>
+            </div>
+          </section>
+
+          <section class="tab-pane" id="pane-checkup" hidden></section>
+          <section class="tab-pane" id="pane-settings" hidden></section>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

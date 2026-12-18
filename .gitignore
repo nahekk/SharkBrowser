@@ -1,0 +1,26 @@
+node_modules/
+dist/
+out/
+
+# Tor binaries are downloaded by `npm run fetch-tor`
+vendor/tor/*
+!vendor/tor/README.md
+
+# Local test profiles (SHARK_USER_DATA)
+profile*/
+
+*.log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Signing material and local tool state: never commit
+*.pfx
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+.claude/

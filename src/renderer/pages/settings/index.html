@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="nav.settings">Settings</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/page.css">
+  <link rel="stylesheet" href="settings.css">
+  <script type="module" src="settings.js"></script>
+</head>
+<body class="loading">
+  <div class="shell">
+    <nav class="side" id="side">
+      <a class="side-brand" href="shark://newtab/"><img src="/assets/logo.svg" alt=""><span>Shark</span></a>
+      <div id="side-sections"></div>
+      <div class="side-sep"></div>
+      <a class="nav-item" href="shark://history/"><span data-icon="history"></span><span data-i18n="nav.history">History</span></a>
+      <a class="nav-item" href="shark://bookmarks/"><span data-icon="bookmark"></span><span data-i18n="nav.bookmarks">Bookmarks</span></a>
+      <a class="nav-item" href="shark://downloads/"><span data-icon="download"></span><span data-i18n="nav.downloads">Downloads</span></a>
+      <a class="nav-item" href="shark://extensions/"><span data-icon="puzzle"></span><span data-i18n="nav.extensions">Extensions</span></a>
+      <div class="side-foot" id="side-foot"></div>
+    </nav>
+    <div class="main">
+      <div class="main-inner">
+        <header class="page-head">
+          <h1 data-i18n="nav.settings">Settings</h1>
+          <label class="search-box"><span data-icon="search"></span><input id="filter" type="search" data-i18n-ph="settings.search" spellcheck="false"></label>
+        </header>
+        <div id="sections"></div>
+        <div class="empty" id="no-results" hidden>
+          <div data-icon="search"></div>
+          <h3 data-i18n="settings.noResults">No matching settings</h3>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

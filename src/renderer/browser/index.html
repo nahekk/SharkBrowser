@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Shark</title>
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="browser.css">
+  <script type="module" src="main.js"></script>
+</head>
+<body>
+  <div id="app" class="booting">
+    <div id="reveal"></div>
+    <div id="chrome-top">
+      <header id="titlebar">
+        <div id="window-badge" hidden></div>
+        <div id="tabstrip-wrap">
+          <div id="tabstrip" role="tablist"></div>
+          <button id="btn-newtab" class="icon-btn" data-icon="plus" data-i18n-title="tooltip.newTab"></button>
+        </div>
+        <div class="titlebar-fill"></div>
+        <button id="btn-tabsearch" class="icon-btn small" data-icon="chevronDown" data-i18n-title="tooltip.tabSearch"></button>
+      </header>
+
+      <nav id="toolbar">
+        <button id="btn-back" class="icon-btn" data-icon="back" data-i18n-title="tooltip.back" disabled></button>
+        <button id="btn-forward" class="icon-btn" data-icon="forward" data-i18n-title="tooltip.forward" disabled></button>
+        <button id="btn-reload" class="icon-btn" data-i18n-title="tooltip.reload"></button>
+        <button id="btn-home" class="icon-btn" data-icon="home" data-i18n-title="tooltip.home" hidden></button>
+
+        <div id="omnibox">
+          <button id="omni-security" class="omni-chip" tabindex="-1"></button>
+          <div id="omni-field">
+            <input id="omni-input" type="text" spellcheck="false" autocomplete="off" data-i18n-ph="omnibox.placeholder">
+            <div id="omni-display" aria-hidden="true"></div>
+          </div>
+          <button id="omni-zoom" class="omni-chip" hidden></button>
+          <button id="omni-key" class="icon-btn small" data-icon="key" data-i18n-title="tooltip.passwords" hidden></button>
+          <button id="omni-star" class="icon-btn small" data-icon="star" data-i18n-title="tooltip.bookmark"></button>
+        </div>
+
+        <button id="btn-shields" class="icon-btn" data-i18n-title="tooltip.shields"></button>
+        <button id="btn-volume" class="icon-btn" data-i18n-title="tooltip.volume"><span class="vol-badge" hidden></span></button>
+        <div id="ext-pinned" hidden></div>
+        <button id="btn-extensions" class="icon-btn" data-icon="puzzle" data-i18n-title="tooltip.extensions"></button>
+        <button id="btn-claude" class="icon-btn" data-icon="spark" data-i18n-title="tooltip.claude"></button>
+        <button id="btn-downloads" class="icon-btn" data-i18n-title="tooltip.downloads">
+          <svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="track" cx="18" cy="18" r="15.5"></circle><circle class="prog" cx="18" cy="18" r="15.5"></circle></svg>
+          <span class="dl-count" hidden></span>
+        </button>
+        <button id="btn-menu" class="icon-btn" data-icon="menu" data-i18n-title="tooltip.menu"><span class="dot" hidden></span></button>
+      </nav>
+
+      <div id="bookmarks-bar" hidden></div>
+    </div>
+
+    <div id="workspace">
+      <main id="content">
+        <div id="progress"><div class="bar"></div></div>
+        <div id="webviews"></div>
+        <div id="page-overlay" hidden></div>
+        <div id="tor-banner" hidden></div>
+        <div id="permission-bar" hidden></div>
+        <div id="drm-notice" role="status" aria-live="polite" hidden></div>
+        <div id="findbar" hidden>
+          <input id="find-input" type="text" spellcheck="false" data-i18n-ph="find.placeholder">
+          <span id="find-count"></span>
+          <button id="find-prev" class="icon-btn small" data-icon="chevronUp" data-i18n-title="find.prev"></button>
+          <button id="find-next" class="icon-btn small" data-icon="chevronDown" data-i18n-title="find.next"></button>
+          <button id="find-close" class="icon-btn small" data-icon="close" data-i18n-title="common.close"></button>
+        </div>
+        <div id="status-bubble"></div>
+      </main>
+      <div id="claude-resizer"></div>
+      <aside id="claude-panel" aria-hidden="true"></aside>
+    </div>
+
+    <div id="popup-layer"></div>
+    <div id="autofill" role="listbox" hidden></div>
+    <div id="toasts"></div>
+  </div>
+  <!-- Startup animation (first window only, see main.js) -->
+  <div id="splash" aria-hidden="true">
+    <div class="sp-stage">
+      <i class="sp-glow"></i><i class="sp-ring"></i><i class="sp-ring r2"></i>
+      <img class="sp-logo" src="/assets/logo.svg" alt="">
+      <div class="sp-word"><span>S</span><span>h</span><span>a</span><span>r</span><span>k</span></div>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,207 @@
+{
+  "name": "sharkbrowser",
+  "productName": "Shark",
+  "version": "0.4.2",
+  "description": "Shark Browser: a fast, private and beautiful Chromium-based browser.",
+  "main": "src/main/main.js",
+  "author": "nahekk",
+  "desktopName": "shark.desktop",
+  "license": "MIT",
+  "homepage": "https://github.com/nahekk/SharkBrowser",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nahekk/SharkBrowser.git"
+  },
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "icons": "node scripts/build-icons.js",
+    "fetch-tor": "node scripts/fetch-tor.js",
+    "check": "node scripts/check.js",
+    "dist": "npm run icons && electron-builder",
+    "dist:win": "npm run icons && electron-builder --win",
+    "dist:mac": "npm run icons && electron-builder --mac",
+    "dist:linux": "npm run icons && electron-builder --linux",
+    "release": "npm run icons && electron-builder --publish always"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "cross-fetch": "^4.1.0",
+    "electron-chrome-extensions": "^4.10.0",
+    "electron-chrome-web-store": "^0.13.0",
+    "electron-updater": "^6.8.11",
+    "qrcode-generator": "^2.0.4",
+    "tldts": "^7.6.9"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.sharkbrowser.shark",
+    "productName": "Shark",
+    "executableName": "shark",
+    "copyright": "Copyright © 2026 nahekk",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
+    "asar": true,
+    "electronDownload": {
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/"
+    },
+    "afterPack": "build/hooks/after-pack.js",
+    "afterSign": "build/hooks/after-sign.js",
+    "toolsets": {
+      "appimage": "1.0.3"
+    },
+    "extraResources": [
+      {
+        "from": "vendor/tor/${os}-${arch}",
+        "to": "tor",
+        "filter": [
+          "**/*",
+          "!VERSION",
+          "!**/tor-gencert*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Shark-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Shark",
+      "uninstallDisplayName": "Shark",
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "executableName": "Shark",
+      "icon": "build/icon.png",
+      "hardenedRuntime": true,
+      "artifactName": "Shark-${version}-${arch}.${ext}",
+      "protocols": [
+        {
+          "name": "Web page",
+          "schemes": [
+            "http",
+            "https"
+          ],
+          "role": "Viewer"
+        }
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "html",
+            "htm",
+            "xhtml",
+            "svg",
+            "pdf"
+          ],
+          "name": "Web document",
+          "role": "Viewer"
+        }
+      ],
+      "darkModeSupport": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Websites you allow can use your camera.",
+        "NSMicrophoneUsageDescription": "Websites you allow can use your microphone.",
+        "NSLocationUsageDescription": "Websites you allow can see your location.",
+        "NSLocationWhenInUseUsageDescription": "Websites you allow can see your location.",
+        "NSBluetoothAlwaysUsageDescription": "Websites you allow can connect to Bluetooth devices."
+      }
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "category": "Network",
+      "icon": "build/icons",
+      "artifactName": "Shark-${version}-${arch}.${ext}",
+      "mimeTypes": [
+        "text/html",
+        "application/xhtml+xml",
+        "x-scheme-handler/http",
+        "x-scheme-handler/https"
+      ],
+      "synopsis": "Fast, private and beautiful web browser",
+      "description": "Shark is a Chromium-based browser with built-in tracker blocking, private windows with Tor, and Ask Claude.",
+      "maintainer": "nahekk <159810171+nahekk@users.noreply.github.com>",
+      "vendor": "nahekk",
+      "syncDesktopName": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "nahekk",
+        "repo": "SharkBrowser"
+      }
+    ],
+    "dmg": {
+      "title": "Shark ${version}"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0 | libgtk-3-0t64",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0 | libatspi2.0-0t64",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    }
+  },
+  "bugs": {
+    "url": "https://github.com/nahekk/SharkBrowser/issues"
+  }
+}

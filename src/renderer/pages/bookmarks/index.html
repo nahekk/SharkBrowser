@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="nav.bookmarks">Bookmarks</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/page.css">
+  <style>
+    .item[draggable="true"] { cursor: default; }
+    .item.dragging { opacity: 0.4; }
+    .item.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+    .item.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+    .item .grip { color: var(--text-3); opacity: 0; transition: opacity var(--fast); width: 14px; flex: none; }
+    .item:hover .grip { opacity: 1; }
+    .item .url { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; flex: none; }
+    .seg .n { color: var(--text-3); font-size: 11.5px; font-weight: 500; }
+  </style>
+  <script type="module" src="bookmarks.js"></script>
+</head>
+<body class="loading">
+  <div class="shell">
+    <nav class="side" id="side"></nav>
+    <div class="main">
+      <div class="main-inner">
+        <header class="page-head">
+          <h1 data-i18n="nav.bookmarks">Bookmarks</h1>
+          <label class="search-box"><span data-icon="search"></span><input id="filter" type="search" data-i18n-ph="bookmarks.search" spellcheck="false"></label>
+        </header>
+        <div class="toolbar">
+          <div class="seg" id="folders">
+            <button data-folder="bar" class="on"><span data-i18n="bookmarks.bar">Bookmarks bar</span><span class="n" id="n-bar"></span></button>
+            <button data-folder="other"><span data-i18n="bookmarks.other">Other bookmarks</span><span class="n" id="n-other"></span></button>
+          </div>
+          <span class="grow"></span>
+          <button class="btn primary" id="add-btn"><span data-icon="plus" data-icon-class="icon icon-s"></span><span data-i18n="bookmarks.add">Add</span></button>
+          <button class="btn" id="import-btn"><span data-icon="import" data-icon-class="icon icon-s"></span><span data-i18n="settings.importBtn">Import</span></button>
+          <button class="btn ghost" id="export-btn" data-i18n="bookmarks.export">Export</button>
+        </div>
+        <div id="list"></div>
+        <div class="empty" id="empty" hidden>
+          <div data-icon="bookmark"></div>
+          <h3 id="empty-title"></h3>
+          <p id="empty-text"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

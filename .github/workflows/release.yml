@@ -1,0 +1,224 @@
+# Builds the installers for Windows, macOS and Linux, tests each one and uploads them
+# to a draft GitHub release.
+#
+# Start it by pushing a version tag:  npm version patch && git push --follow-tags
+# or by hand (Actions > Release > Run workflow), optionally for some platforms only.
+# Check the draft, then publish it: installed copies of Shark update themselves.
+#
+# Optional secrets (Settings > Secrets and variables > Actions):
+#   EVS_ACCOUNT_NAME, EVS_PASSWD  castLabs EVS account for the Widevine VMP signature
+#                                 (Windows, macOS). Without it Netflix, Disney+ and other
+#                                 services that require VMP refuse to play.
+#   CSC_LINK, CSC_KEY_PASSWORD    code signing certificate (.pfx / .p12, base64).
+#                                 Without it macOS builds are signed ad hoc and Windows
+#                                 builds are unsigned.
+#   APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+#                                 notarization, with a Developer ID certificate in CSC_LINK.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to build
+        type: choice
+        default: all
+        options: [all, windows, macos, linux, macos+linux]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Plan
+        id: plan
+        env:
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in package.json ($version)"
+            exit 1
+          fi
+          all='[{"name":"windows","os":"windows-latest"},{"name":"macos","os":"macos-latest"},{"name":"linux","os":"ubuntu-24.04"}]'
+          if [ "$PLATFORMS" = all ]; then pick="$all"
+          else pick=$(jq -c --arg p "$PLATFORMS" '[.[] | select(.name as $n | $p | split("+") | index($n))]' <<< "$all")
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "matrix={\"include\":$pick}" >> "$GITHUB_OUTPUT"
+
+      # One draft for all jobs (several jobs creating it at once would make duplicates).
+      # A published release is never changed: its files are what users already downloaded.
+      - name: Create the draft release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::notice::Release $TAG is already published: nothing to build. Bump the version for a new release."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Draft release $TAG already exists"
+          else
+            sed "s/{{version}}/${TAG#v}/g" .github/release-notes.md > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Shark ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: draft
+    if: needs.draft.outputs.build == 'true'
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.draft.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ needs.draft.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v6
+        if: matrix.name != 'linux'
+        with:
+          python-version: '3.12'
+
+      - name: Install packaging tools
+        if: matrix.name == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm xvfb imagemagick
+
+      - run: npm ci
+      - run: npm run check
+
+      - name: Download Tor
+        shell: bash
+        run: |
+          case "${{ matrix.name }}" in
+            windows) node scripts/fetch-tor.js --platform win32 --arch x64 ;;
+            macos)   node scripts/fetch-tor.js --platform darwin --arch arm64
+                     node scripts/fetch-tor.js --platform darwin --arch x64 ;;
+            linux)   node scripts/fetch-tor.js --platform linux --arch x64 ;;
+          esac
+
+      - name: Sign in to castLabs EVS (Widevine VMP)
+        if: matrix.name != 'linux'
+        shell: bash
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          if [ -z "$EVS_ACCOUNT_NAME" ] || [ -z "$EVS_PASSWD" ]; then
+            echo "::warning::No EVS_ACCOUNT_NAME / EVS_PASSWD secrets: this build has no VMP signature, so Netflix, Disney+ and other services that require VMP will refuse it."
+            echo "SHARK_VMP=skip" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          python -m pip install --upgrade castlabs-evs
+          python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
+          echo "SHARK_VMP=require" >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || unset "$name"
+          done
+          args=(--publish never)
+          case "${{ matrix.name }}" in
+            windows) args+=(--win) ;;
+            linux)   args+=(--linux) ;;
+            macos)   args+=(--mac)
+                     # No Developer ID: sign ad hoc, so the app runs on Apple silicon (Gatekeeper asks once).
+                     [ -n "$CSC_LINK" ] || args+=(--config.mac.identity=-) ;;
+          esac
+          npm run icons
+          npx electron-builder "${args[@]}"
+          ls -la dist
+
+      - name: Check the macOS apps
+        if: matrix.name == 'macos'
+        run: |
+          for app in dist/mac-arm64/Shark.app dist/mac/Shark.app; do
+            echo "== $app"
+            lipo -archs "$app/Contents/MacOS/Shark"
+            lipo -archs "$app/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -d --entitlements - "$app" | grep -q allow-jit
+            "$app/Contents/Resources/tor/tor/tor" --version 2> /dev/null | head -1 || true
+          done
+          [ "$(lipo -archs dist/mac/Shark.app/Contents/MacOS/Shark)" = x86_64 ]
+          [ "$(lipo -archs dist/mac-arm64/Shark.app/Contents/MacOS/Shark)" = arm64 ]
+          if [ "$SHARK_VMP" = require ]; then
+            python -m castlabs_evs.vmp verify-pkg dist/mac-arm64/Shark.app
+            python -m castlabs_evs.vmp verify-pkg dist/mac/Shark.app
+          fi
+          for dmg in dist/*.dmg; do hdiutil verify "$dmg"; done
+
+      - name: Smoke test (macOS)
+        if: matrix.name == 'macos'
+        run: node scripts/smoke.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke --wait-widevine
+
+      - name: Smoke test (Windows)
+        if: matrix.name == 'windows'
+        shell: bash
+        run: |
+          if [ "$SHARK_VMP" = require ]; then python -m castlabs_evs.vmp verify-pkg dist/win-unpacked; fi
+          node scripts/smoke.mjs dist/win-unpacked/shark.exe --out dist/smoke --wait-widevine
+
+      # The .deb is tested installed, with the sandbox on; the AppImage as users start it.
+      - name: Smoke test (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          test -x /opt/Shark/shark
+          grep -q '^StartupWMClass=shark$' /usr/share/applications/shark.desktop
+          xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/smoke.mjs /opt/Shark/shark --out dist/smoke/deb --wait-widevine
+          chmod +x dist/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/smoke.mjs dist/*.AppImage --out dist/smoke/appimage
+          rpm -qpi dist/*.rpm | head -20
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.name }}
+          path: dist/smoke
+          if-no-files-found: ignore
+
+      - name: Upload to the draft release
+        shell: bash
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != true ]; then
+            echo "::error::Release $TAG was published while this build ran: not changing its files."
+            exit 1
+          fi
+          shopt -s nullglob
+          files=(dist/*.exe dist/*.dmg dist/*.zip dist/*.AppImage dist/*.deb dist/*.rpm dist/*.blockmap dist/latest*.yml)
+          printf '%s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="nav.history">History</title>
+  <link rel="icon" href="/assets/logo.svg">
+  <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/page.css">
+  <script type="module" src="history.js"></script>
+</head>
+<body class="loading">
+  <div class="shell">
+    <nav class="side" id="side"></nav>
+    <div class="main">
+      <div class="main-inner">
+        <header class="page-head">
+          <h1 data-i18n="nav.history">History</h1>
+          <label class="search-box"><span data-icon="search"></span><input id="filter" type="search" data-i18n-ph="history.search" spellcheck="false"></label>
+        </header>
+        <div class="toolbar">
+          <span class="muted" id="selection-info" hidden></span>
+          <button class="btn danger" id="delete-selected" hidden data-i18n="history.deleteSelected">Delete selected</button>
+          <button class="btn ghost" id="cancel-selection" hidden data-i18n="common.cancel">Cancel</button>
+          <span class="grow"></span>
+          <button class="btn" id="clear-btn"><span data-icon="trash" data-icon-class="icon icon-s"></span><span data-i18n="history.clear">Clear browsing data</span></button>
+        </div>
+        <div id="list"></div>
+        <div class="more" id="more" hidden><button class="btn ghost" data-i18n="history.loadMore">Load more</button></div>
+        <div class="empty" id="empty" hidden>
+          <div data-icon="history"></div>
+          <h3 id="empty-title"></h3>
+          <p id="empty-text"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -4,6 +4,7 @@ const sessions = require('./sessions');
 const tor = require('./tor');
 const bus = require('./bus');
 const guests = require('./guests');
+const claudePanel = require('./claude-panel');
 const { session: sessionData } = require('./data');
 const { UI_PRELOAD, ICON } = require('./paths');
 
@@ -148,20 +149,34 @@ async function createWindow(opts = {}) {
   win.on('focus', () => {
     if (kind === 'normal') lastFocusedNormal = win;
   });
-  for (const ev of ['enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize']) {
-    win.on(ev, () => {
-      if (win.isDestroyed()) return;
-      applyOverlay(win);
-      win.webContents.send('win:state', { fullscreen: win.isFullScreen(), maximized: win.isMaximized() });
-    });
-  }
+  let sentState = '';
+  const sendState = (force) => {
+    if (win.isDestroyed()) return;
+    const state = { fullscreen: win.isFullScreen(), maximized: win.isMaximized() };
+    const key = JSON.stringify(state);
+    if (!force && key === sentState) return;
+    sentState = key;
+    applyOverlay(win);
+    win.webContents.send('win:state', state);
+  };
+  for (const ev of ['enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize']) win.on(ev, () => sendState(true));
+  // Full screen on macOS ends with an animation: check once more when the window has its final size.
+  let stateTimer = null;
+  win.on('resize', () => {
+    clearTimeout(stateTimer);
+    stateTimer = setTimeout(() => sendState(false), 300);
+  });
   // Mouse back/forward buttons (Windows / Linux).
   win.on('app-command', (_event, command) => {
     if (command === 'browser-backward') win.webContents.send('shortcut', 'back');
     if (command === 'browser-forward') win.webContents.send('shortcut', 'forward');
   });
   if (kind === 'normal') {
-    win.webContents.on('did-attach-webview', (_event, guest) => require('./extensions').onTabAttached(win, guest));
+    win.webContents.on('did-attach-webview', (_event, guest) => {
+      if (!claudePanel.onAttached(win.webContents, guest)) require('./extensions').onTabAttached(win, guest);
+    });
+  } else {
+    win.webContents.on('did-attach-webview', (_event, guest) => claudePanel.onAttached(win.webContents, guest));
   }
 
   let boundsTimer = null;

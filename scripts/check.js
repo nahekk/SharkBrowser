@@ -4,7 +4,8 @@
  * Fast sanity checks, run in CI before every build:
  *  1. every JavaScript file parses (CommonJS for main/preload, ES modules for pages);
  *  2. en.json and pl.json have the same keys and the same {placeholders};
- *  3. every translation key used in the code exists in en.json.
+ *  3. every translation key used in the code exists in en.json;
+ *  4. the "What's new" dialog is about the version in package.json.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -96,6 +97,11 @@ for (const file of files.filter((f) => /\.(js|html)$/.test(f))) {
     }
   }
 }
+
+/* 4. What's new */
+const { version } = require(path.join(ROOT, 'package.json'));
+const news = fs.readFileSync(path.join(SRC, 'renderer', 'pages', 'newtab', 'whatsnew.js'), 'utf8').match(/VERSION = '([^']+)'/)?.[1];
+if (news !== version) fail(`whatsnew.js describes ${news}, package.json is ${version}`);
 
 if (failed) {
   console.error(`\n${failed} problem(s) found.`);

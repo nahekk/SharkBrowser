@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, shell, dialog, BrowserWindow } = require('electron');
+const { app, shell, dialog, nativeImage, BrowserWindow } = require('electron');
 const { JsonStore } = require('./store');
 const settings = require('./settings');
 const bus = require('./bus');
@@ -164,6 +164,52 @@ function show(id) {
   else shell.openPath(downloadsDir());
 }
 
+/* ---------- Dragging a file out to a page or another app ---------- */
+const dragIcons = new Map(); // path -> image, so the drag can start the moment the mouse moves
+const PREVIEW = /\.(png|jpe?g|gif|webp|bmp|avif|heic)$/i;
+
+/** What follows the cursor: a small preview for pictures, the system's file icon for the rest. */
+async function dragIcon(file) {
+  if (dragIcons.has(file)) return dragIcons.get(file);
+  let image = null;
+  if (PREVIEW.test(file)) {
+    try {
+      image = process.platform === 'linux' ? nativeImage.createFromPath(file) : await nativeImage.createThumbnailFromPath(file, { width: 96, height: 96 });
+      const { width, height } = image.getSize();
+      if (Math.max(width, height) > 96) image = image.resize(width >= height ? { width: 96 } : { height: 96 });
+    } catch {
+      image = null; // no preview for this one
+    }
+  }
+  if (!image || image.isEmpty()) image = await app.getFileIcon(file, { size: 'normal' }).catch(() => null);
+  if (!image || image.isEmpty()) image = nativeImage.createFromPath(require('./paths').ICON).resize({ width: 48 });
+  if (dragIcons.size > 40) dragIcons.clear();
+  dragIcons.set(file, image);
+  return image;
+}
+
+/** The finished download behind an id, but only one the window of this kind may see. */
+function draggable(id, kind) {
+  const record = visibleTo(kind).find((r) => r.id === id);
+  return record && record.state === 'completed' && record.savePath ? record : null;
+}
+
+function prepareDrag(id, kind) {
+  const record = draggable(id, kind);
+  if (record && fs.existsSync(record.savePath)) dragIcon(record.savePath).catch(() => {});
+}
+
+/** Hands the file to the system's drag and drop. `contents` is the window's own web contents. */
+async function drag(id, kind, contents) {
+  const record = draggable(id, kind);
+  if (!record) return false;
+  if (!fs.existsSync(record.savePath)) return 'missing';
+  const icon = await dragIcon(record.savePath);
+  if (contents.isDestroyed()) return false;
+  contents.startDrag({ file: record.savePath, icon });
+  return true;
+}
+
 function control(id, action) {
   const entry = live.get(id);
   if (!entry) return;
@@ -200,4 +246,4 @@ function forgetPrivate(kind) {
   broadcast(true);
 }
 
-module.exports = { attach, list: allRecords, visibleTo, open, show, control, remove, clear, forgetPrivate, downloadsDir };
+module.exports = { attach, list: allRecords, visibleTo, open, show, prepareDrag, drag, control, remove, clear, forgetPrivate, downloadsDir };

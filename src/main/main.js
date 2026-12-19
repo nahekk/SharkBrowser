@@ -32,7 +32,7 @@ const settings = require('./settings');
 // ---- Things that must happen before "ready" ----
 if (!settings.get('performance.hardwareAcceleration')) app.disableHardwareAcceleration();
 require('./gpu').init(settings.get('performance.hardwareAcceleration'));
-app.commandLine.appendSwitch('enable-features', 'ParallelDownloading');
+app.commandLine.appendSwitch('enable-features', ['ParallelDownloading', ...require('./cookies').engineFeatures()].join(','));
 app.commandLine.appendSwitch('no-pings'); // no hyperlink auditing
 app.commandLine.appendSwitch('disable-features', 'MediaRouter,DialMediaRouteProvider');
 

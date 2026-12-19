@@ -16,6 +16,7 @@ const i18n = require('./i18n');
 const { history } = require('./data');
 const { PAGE_PRELOAD, ICON } = require('./paths');
 const { isInternalURL } = require('./protocol');
+const claudePanel = require('./claude-panel');
 
 const SAFE_SCHEMES = /^(https?|shark|about|data|blob|file|view-source|chrome-error|devtools|chrome-extension):/i;
 
@@ -132,7 +133,7 @@ function buildContextMenu(wc, params) {
     if (kind !== 'tor') {
       items.push({ label: t('ctx.translateSelection'), click: () => openTab(`https://translate.google.com/?sl=auto&tl=${translateTarget()}&op=translate&text=${encodeURIComponent(selection.slice(0, 4000))}`, false) });
     }
-    if (kind !== 'tor' && settings.get('claude.enabled')) {
+    if (kind !== 'tor' && settings.get('claude.enabled') && !claudePanel.isPanel(wc)) {
       items.push({ label: t('ctx.askClaude', { text: short }), click: () => sendToHost(wc, 'claude:prompt', { tabId: wc.id, text: selection }) });
     }
     sep();
@@ -144,16 +145,17 @@ function buildContextMenu(wc, params) {
     items.push({ label: t('ctx.reload'), click: () => wc.reload() });
     sep();
     items.push({ label: t('ctx.savePage'), click: () => savePage(wc) });
-    items.push({ label: t('ctx.print'), click: () => { if (!sendToHost(wc, 'print:open', { tabId: wc.id })) wc.print(); } });
+    items.push({ label: t('ctx.print'), click: () => openPrint(wc) });
     const web = /^https?:/.test(wc.getURL());
-    if (web) {
+    const tab = !claudePanel.isPanel(wc);
+    if (web && tab) {
       items.push({ label: t('ctx.qrCode'), click: () => sendToHost(wc, 'page:qr', { tabId: wc.id }) });
       items.push({ label: t('ctx.screenshot'), click: () => sendToHost(wc, 'shortcut', 'screenshot', wc.id) });
     }
     if (web && kind !== 'tor') {
       items.push({ label: t('ctx.translatePage'), click: () => openTab(`https://translate.google.com/translate?sl=auto&tl=${translateTarget()}&u=${encodeURIComponent(wc.getURL())}`, false) });
     }
-    if (kind !== 'tor' && settings.get('claude.enabled') && web) {
+    if (kind !== 'tor' && settings.get('claude.enabled') && web && tab) {
       items.push({ label: t('ctx.summarize'), click: () => sendToHost(wc, 'claude:prompt', { tabId: wc.id, action: 'summarize' }) });
     }
     sep();
@@ -174,6 +176,11 @@ function buildContextMenu(wc, params) {
   return menu;
 }
 
+/** Shark's print dialog prints tabs; popups and the Claude panel use the system's. */
+function openPrint(wc) {
+  if (claudePanel.isPanel(wc) || !sendToHost(wc, 'print:open', { tabId: wc.id })) wc.print();
+}
+
 async function savePage(wc) {
   const win = BrowserWindow.fromWebContents(hostUI(wc) || wc) || undefined;
   const title = (wc.getTitle() || 'page').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 120);
@@ -191,7 +198,8 @@ function attachShortcuts(wc, getHost) {
     const host = getHost();
     if (!host) return;
     event.preventDefault();
-    host.send('shortcut', action, wc.id);
+    if (claudePanel.isPanel(wc) && (action === 'reload' || action === 'hardReload')) wc.reload(); // the panel, not the tab next to it
+    else host.send('shortcut', action, wc.id);
   });
 }
 
@@ -244,7 +252,7 @@ function setupGuest(wc) {
 
   // Ctrl + mouse wheel / pinch: the UI owns zoom levels, so forward the direction.
   wc.on('zoom-changed', (_event, direction) => {
-    sendToHost(wc, 'shortcut', direction === 'in' ? 'zoomIn' : 'zoomOut', wc.id);
+    if (!claudePanel.isPanel(wc)) sendToHost(wc, 'shortcut', direction === 'in' ? 'zoomIn' : 'zoomOut', wc.id);
   });
 
   wc.on('context-menu', (_event, params) => {
@@ -269,10 +277,10 @@ function setupGuest(wc) {
   if (kind === 'normal') {
     wc.on('did-navigate', (_event, url, code) => {
       if (code > 0) shields.upgradeCommitted(url);
-      if (code > 0 && code < 400) history.addVisit(url, wc.getTitle());
+      if (code > 0 && code < 400 && !claudePanel.isPanel(wc)) history.addVisit(url, wc.getTitle());
     });
     wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (isMainFrame) history.addVisit(url, wc.getTitle());
+      if (isMainFrame && !claudePanel.isPanel(wc)) history.addVisit(url, wc.getTitle());
     });
     wc.on('page-title-updated', (_event, title) => history.updateTitle(wc.getURL(), title));
     wc.on('page-favicon-updated', (_event, icons) => {
@@ -288,7 +296,7 @@ function init() {
   ipcMain.on('page:print', (event) => {
     const wc = event.sender;
     if (!wc || wc.isDestroyed() || bus.isUI(wc) || !sessions.kindOf(wc.session)) return;
-    if (!sendToHost(wc, 'print:open', { tabId: wc.id })) wc.print();
+    openPrint(wc);
   });
 
   app.on('web-contents-created', (_event, wc) => {
@@ -332,9 +340,11 @@ function init() {
       webPreferences.navigateOnDragDrop = false;
       webPreferences.spellcheck = info.kind !== 'tor';
       webPreferences.plugins = true; // the built-in PDF viewer
+      webPreferences.transparent = false; // pages that set no background get the usual white one
       // A tab moved from another window starts with nothing loaded, so tabdrag.restore() can
       // hand it its back/forward history (navigationHistory.restore needs a fresh webContents).
       if (params.src === 'about:blank#shark-restore') params.src = '';
+      else if (claudePanel.claim(wc, params)) webPreferences.transparent = true; // blends in while it loads
       else if (!SAFE_SCHEMES.test(params.src || 'about:blank')) params.src = 'about:blank';
     });
   });

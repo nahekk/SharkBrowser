@@ -13,7 +13,7 @@ const MAX_PAGE_CHARS = 180000;
 const active = new Map(); // requestId -> stream
 
 // Models that support server-side refusal fallbacks.
-const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
+const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5']);
 
 function getApiKey() {
   const stored = settings.get('claude.apiKeyEnc');
@@ -129,7 +129,7 @@ async function ask(sender, { requestId, messages, tabId, includePage }) {
     max_tokens: 64000,
     system,
     messages: history,
-    thinking: { type: 'adaptive' },
+    thinking: { type: 'adaptive', display: 'summarized' }, // the panel shows what Claude is thinking about
     output_config: { effort: settings.get('claude.effort') },
   };
 
@@ -144,6 +144,7 @@ async function ask(sender, { requestId, messages, tabId, includePage }) {
   }
   active.set(requestId, stream);
   stream.on('text', (delta) => send('claude:delta', { delta }));
+  stream.on('thinking', (delta) => send('claude:thinking', { delta }));
 
   try {
     const final = await stream.finalMessage();
@@ -154,7 +155,7 @@ async function ask(sender, { requestId, messages, tabId, includePage }) {
     }
   } catch (err) {
     if (err instanceof Anthropic.APIUserAbortError) send('claude:done', { stopReason: 'aborted' });
-    else send('claude:error', { code: classify(err), message: err.message });
+    else send('claude:error', { code: classify(err), message: err.error?.error?.message || err.message });
   } finally {
     active.delete(requestId);
   }
@@ -176,4 +177,4 @@ function cancel(requestId) {
   if (stream) stream.abort();
 }
 
-module.exports = { ask, cancel, setApiKey, hasKey: () => Boolean(getApiKey()) };
+module.exports = { ask, cancel, readPage, setApiKey, hasKey: () => Boolean(getApiKey()) };

@@ -97,6 +97,7 @@ export class UI {
         if (active) this.setHtmlFullscreen(data);
         break;
       case 'closed':
+        if (tab.htmlFullscreen) this.setHtmlFullscreen(false);
         this.permissionQueue = this.permissionQueue.filter((p) => {
           if (p.tabId !== tab.wcId) return true;
           ctx.api.invoke('permission:respond', { id: p.id, allow: false }).catch(() => {});
@@ -110,6 +111,7 @@ export class UI {
 
   onActivated(tab) {
     this.closePopups();
+    this.setHtmlFullscreen(Boolean(tab.htmlFullscreen)); // a tab opened over a full screen video
     this.hideFind(false);
     this.showStatus('');
     this.refresh(tab, 'all');
@@ -528,7 +530,7 @@ export class UI {
       <div class="sh-rows">
         ${row(s.adblock !== 'off' && info.ready, s.adblock === 'aggressive' ? t('shields.rowAggressive') : t('shields.rowTrackers'))}
         ${row(s.httpsOnly, t('shields.rowHttps'))}
-        ${row(s.blockThirdPartyCookies, t('shields.rowCookies'))}
+        ${row(s.cookies !== 'allow', t(s.cookies === 'block' ? 'shields.rowCookiesBlock' : 'shields.rowCookies'))}
         ${row(s.sendGPC, t('shields.rowGpc'))}
       </div>` : `<div class="sh-note">${esc(t('shields.downNote'))}</div>`}
       <div class="sh-foot"><button class="menu-item" data-act="settings">${icon('settings')}<span class="label">${esc(t('shields.settings'))}</span></button></div>`;
@@ -1172,7 +1174,8 @@ export class UI {
   renderPermission() {
     const bar = $('permission-bar');
     const tab = ctx.tabs.active;
-    const req = this.permissionQueue.find((p) => tab && p.tabId === tab.wcId);
+    const panel = ctx.claude?.isOpen ? ctx.claude.panelId : null; // claude.ai can ask too, e.g. for the microphone
+    const req = this.permissionQueue.find((p) => (tab && p.tabId === tab.wcId) || (panel && p.tabId === panel));
     if (!req) {
       bar.hidden = true;
       return;
@@ -1255,17 +1258,37 @@ export class UI {
     ctx.api.invoke('ui:titlebar', { color, symbolColor }).catch(() => {});
   }
 
+  /**
+   * A page (say, a video) went into or out of full screen: hide or show everything around it.
+   * Electron resizes the window itself, and puts a window that already was in full screen back into
+   * it. Don't ask for it here as well: macOS animates the change and queues requests made meanwhile,
+   * and a doubled request left the window in full screen after the video was closed.
+   */
   setHtmlFullscreen(on) {
+    if (this.app.classList.contains('html-fullscreen') === on) return;
+    clearTimeout(this.fullscreenTimer);
+    if (on) this.fullscreenBefore = this.app.classList.contains('fullscreen');
     this.app.classList.toggle('html-fullscreen', on);
-    ctx.api.invoke('win:fullscreen', on);
+    ctx.tabs?.layout();
+    if (on || !isMac || this.fullscreenBefore) return;
+    // Should the window still be in full screen once the animation is over, take it out.
+    this.fullscreenTimer = setTimeout(() => {
+      if (this.app.classList.contains('fullscreen')) ctx.api.invoke('win:fullscreen', false).catch(() => {});
+    }, 1800);
   }
 
   onWinState({ fullscreen = false, maximized = false } = {}) {
+    const left = !fullscreen && this.app.classList.contains('fullscreen');
     this.app.classList.toggle('fullscreen', Boolean(fullscreen));
     // Maximized: tabs reach the very top edge of the screen, so they stay clickable there.
     this.app.classList.toggle('maximized', Boolean(maximized) && !fullscreen && !isMac);
-    if (!fullscreen) this.app.classList.remove('html-fullscreen');
+    if (left && this.app.classList.contains('html-fullscreen')) {
+      // The window left full screen by itself (F11, the green button on macOS): tell the page too.
+      this.setHtmlFullscreen(false);
+      ctx.tabs?.active?.leaveFullscreen();
+    }
     ctx.tabs?.layout();
+    this.layoutBookmarks?.();
   }
 
   renderMenuDot() {
@@ -1301,6 +1324,7 @@ export class UI {
       setTimeout(() => el.remove(), 200);
     };
     setTimeout(dismiss, ms);
+    return dismiss;
   }
 
   /* ================================================================ */
@@ -1396,6 +1420,7 @@ export class UI {
     const tb = ctx.settings.toolbar || {};
     $('btn-shields').hidden = tb.shields === false;
     $('btn-volume').hidden = tb.volume === false;
+    ctx.cookiesUI?.render();
     ctx.downloadsUI?.render();
     ctx.ext?.applyVisibility();
     if (!a.tabHoverCards) ctx.tabs?.hoverCard.hide(true);

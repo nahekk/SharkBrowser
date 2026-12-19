@@ -27,6 +27,7 @@ const DEFAULTS = {
   toolbar: {
     shields: true,
     volume: true,
+    cookies: true,
     downloads: true,
     extensions: true,
   },
@@ -38,7 +39,7 @@ const DEFAULTS = {
   shields: {
     adblock: 'standard',
     httpsOnly: true,
-    blockThirdPartyCookies: true,
+    cookies: 'container', // cookies of other sites: a container per website, blocked, or allowed
     sendGPC: true,
     webrtcProtection: true,
   },
@@ -74,9 +75,11 @@ const DEFAULTS = {
     backgroundVersion: 0, // bumped when the custom background image changes
     font: 'outfit',
     tileSize: 'medium',
+    whatsNewSeen: '', // version whose "What's new" was closed
   },
   claude: {
     enabled: true,
+    mode: '', // 'account' (claude.ai in the sidebar) or 'api' (a key); empty until the user picks one
     model: 'claude-opus-5-5',
     effort: 'medium',
     includePage: true,
@@ -108,19 +111,22 @@ const ENUMS = {
   'appearance.tabStyle': ['classic', 'pills'],
   'appearance.font': ['system', 'outfit', 'grotesk', 'rounded'],
   'shields.adblock': ['standard', 'aggressive', 'off'],
+  'shields.cookies': ['container', 'block', 'allow'],
   'privacy.secureDns': ['automatic', 'cloudflare', 'google', 'quad9', 'off'],
   'permissions.*': ['ask', 'allow', 'block'],
   'newTab.background': ['ocean', 'aurora', 'sunset', 'forest', 'midnight', 'plain', 'custom'],
   'newTab.font': ['outfit', 'grotesk', 'rounded', 'system'],
   'newTab.tileSize': ['small', 'medium', 'large'],
-  'claude.model': ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
-  'claude.effort': ['low', 'medium', 'high'],
+  'claude.mode': ['', 'account', 'api'],
+  'claude.model': ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  'claude.effort': ['low', 'medium', 'high', 'xhigh', 'max'],
   'passwords.autoLockMinutes': [0, 1, 5, 15, 30, 60, 240],
 };
 
 // Free-form strings that must match a pattern.
 const PATTERNS = {
   'appearance.accentColor': /^#[0-9a-f]{6}$/i,
+  'newTab.whatsNewSeen': /^(\d+\.\d+\.\d+)?$/,
 };
 
 const RANGES = {
@@ -133,6 +139,6 @@ const RANGES = {
 const PRIVATE_KEYS = new Set(['claude.apiKeyEnc', 'schemaVersion']);
 
 // Bumped when a stored setting needs a one-time migration (see settings.js).
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 module.exports = { DEFAULTS, ENUMS, PATTERNS, RANGES, PRIVATE_KEYS, SCHEMA_VERSION };

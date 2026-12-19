@@ -25,8 +25,13 @@ you're reading.
   (Electron with Widevine), which follows Chromium's stable channel. A workflow checks for new releases
   every day, so Chromium security fixes reach users quickly (see [Updates](#updates)).
 - **Shark Shields.** Blocks trackers, ads and annoyances (Standard or Aggressive), upgrades connections to
-  HTTPS with automatic fallback, blocks cross-site cookies, sends Global Privacy Control and prevents
-  WebRTC IP leaks. You can lower Shields for a single site from the shield icon.
+  HTTPS with automatic fallback, sends Global Privacy Control and prevents WebRTC IP leaks. You can lower
+  Shields for a single site from the shield icon.
+- **Cookie containers.** Cookies that other companies set on a site stay inside that site, so an ad network
+  can't recognize you on the next one. Embedded sign-ins and players keep working, unlike with blocking
+  (which you can pick instead).
+- **Cookie editor** in the toolbar: see, edit, delete, export and import the cookies of the current site
+  (JSON, `cookies.txt` or a `Cookie` header).
 - **Chrome extensions** from the Chrome Web Store, with a toolbar menu to pin them, and automatic updates.
 - **Netflix, Disney+ and other DRM-protected video** play through Widevine. Services that check for a
   VMP signature need a signed build (see [Widevine and VMP signing](#widevine-and-vmp-signing)).
@@ -43,7 +48,9 @@ you're reading.
   and backgrounds (or your own picture).
 - **Personalization:** themes, accent colors, fonts, density, tab style and corner shapes.
 - **Ask Claude.** A side panel that can summarize or explain the current page, or answer anything else.
-  Optional, off in Tor windows, and the page is sent only when you ask.
+  Use your own Claude account (Free, Pro or Max) or an API key. Optional, off in Tor windows, and the page
+  is sent only when you ask.
+- **Downloads you can drag** from the toolbar onto a website or into another app.
 - **Everything else a browser needs:** address bar suggestions, bookmarks bar and manager, history,
   downloads, find in page, zoom, site permissions, screen sharing, printing, screenshots, QR codes,
   secure DNS, and import from Brave, Chrome, Edge, Vivaldi, Opera or an HTML file.
@@ -104,6 +111,7 @@ npm start
 | `npm start` | Runs Shark from source |
 | `npm run check` | Syntax and translation checks (runs in CI) |
 | `npm run icons` | Renders the app icons from `assets/logo.svg` |
+| `npm run vmp:mac` | Makes the Widevine signatures for macOS builds ([details](#widevine-and-vmp-signing)) |
 | `npm run fetch-tor` | Downloads the Tor expert bundle into `vendor/tor/` and verifies its SHA-256 |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | Builds installers into `dist/` |
 | `node scripts/smoke.mjs` | Starts the build in `dist/` with a throwaway profile and checks that it works |
@@ -127,13 +135,21 @@ python -m castlabs_evs.account signup    # or: reauth, when the sign-in expires
 `npm run dist:*` then signs automatically ([build/hooks/vmp.js](build/hooks/vmp.js)). `SHARK_VMP=skip`
 builds without a signature, `SHARK_VMP=require` fails the build when signing fails.
 
+The macOS signature covers only Electron's own framework, so it can be made once per Electron version on any
+computer. `npm run vmp:mac` makes it for both Mac architectures and prints the commands that hand it to the
+release workflow.
+
 ### Releasing
 
 Push a version tag (`npm version patch && git push --follow-tags`). The
 [Release](.github/workflows/release.yml) workflow builds Windows, macOS and Linux, tests each build, and
 uploads everything to a draft release. Publish the draft, and installed copies of Shark update.
 
-Optional repository secrets for the workflow: `EVS_ACCOUNT_NAME` and `EVS_PASSWD` (VMP signing),
+For a release with news, describe it in [whatsnew.js](src/renderer/pages/newtab/whatsnew.js): Shark shows it
+once on the new tab page after the update.
+
+Optional repository secrets for the workflow: `SHARK_VMP_MAC_ARM64` and `SHARK_VMP_MAC_X64` (from
+`npm run vmp:mac`) or `EVS_ACCOUNT_NAME` and `EVS_PASSWD` (VMP signing),
 `CSC_LINK` and `CSC_KEY_PASSWORD` (code signing), and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and
 `APPLE_TEAM_ID` (macOS notarization). Without them builds are VMP-unsigned, macOS builds are signed ad hoc
 and Windows builds are unsigned.
@@ -150,16 +166,19 @@ Shark updates in two layers:
 
 ## Ask Claude
 
-Ask Claude uses the [Claude API](https://docs.claude.com) with Claude Opus 5.5 by default
-(Sonnet 5.5 and Haiku 5.5 can be picked in Settings).
-To connect it, either:
+The first time you open Ask Claude, you pick how to connect it (and can switch later):
 
-- add an API key in **Settings → Ask Claude** (it's encrypted with the operating system's key store and
-  never exposed to web pages), or
-- sign in once with `ant auth login`, or set `ANTHROPIC_API_KEY`, before starting Shark.
+- **Your Claude account.** The panel shows claude.ai itself, signed in the way you are in a tab, so it uses
+  your plan and its limits. The buttons above it put a question and the text of the current page into the
+  message field; you read it and send it. Model and effort are picked in claude.ai's own menu.
+  (Anthropic doesn't let other apps use a subscription through the API, which is why this is the real site.)
+- **An API key**, billed per use. Shark's own chat uses the [Claude API](https://docs.claude.com) with Claude
+  Opus 5.5 by default; the model and effort switch is in the message box. The key is encrypted with the
+  operating system's key store and never exposed to web pages. Instead of a key you can sign in once with
+  `ant auth login`, or set `ANTHROPIC_API_KEY`, before starting Shark.
 
-Requests go straight from your computer to Anthropic, only when you send a message. The text of the
-current page is included only while the page toggle above the message box is on.
+Everything goes straight from your computer to Anthropic, only when you send a message. The text of the
+current page is included only when you add it (account) or while the page toggle in the message box is on (key).
 
 ## What Shark connects to
 
@@ -172,7 +191,7 @@ Shark makes no requests of its own except:
 - **Search suggestions** to your search engine while you type in the address bar (can be turned off;
   always off in Tor windows).
 - **Site icons** for pages you visit in normal windows.
-- **Anthropic's API**, only when you use Ask Claude.
+- **Anthropic** (claude.ai or the API), only when you use Ask Claude.
 
 There is no telemetry, no account and no sync.
 
@@ -237,6 +256,8 @@ Electron isn't a full Chrome. Known gaps:
   identifies itself as `Shark/<version> Chrome/<version> Electron/<version>`, because Google refuses
   sign-in from apps that present themselves as Chrome ("This browser or app may not be secure").
   If Google changes that policy, sign-in can break until Shark adapts ([src/main/useragent.js](src/main/useragent.js)).
+- **Cookie containers stop cookies, not every kind of tracking.** Companies can still guess who you are from
+  your IP address, and a company recognizes you across its own sites when you are signed in there.
 - **Shark with Tor is not Tor Browser.** It hides your IP address but doesn't have Tor Browser's
   anti-fingerprinting protections. If your safety depends on anonymity, use Tor Browser.
 - Builds are **not code-signed** yet, so Windows SmartScreen and macOS Gatekeeper warn on first launch,

@@ -1,3 +1,14 @@
+## What's new
+
+- **Ask Claude with your own account.** Sign in to Claude in the side panel and use your subscription, or add an API key. With a key, the model and effort switch is right in the message box.
+- **Cookie containers.** Cookies set by other companies stay inside the site you're on, so ad networks can't follow you from shop to shop.
+- **Cookie editor** in the toolbar: see, edit, export and import the cookies of the current site.
+- **Drag files out of Downloads** onto a website or into another app.
+- **macOS: Widevine is signed**, for Netflix, Disney+, Spotify and other services with protected video.
+- **macOS: full screen fixed.** Tabs and the address bar come back after you leave a full screen video.
+- Pages that don't set a background are readable in dark mode.
+- Shark shows what's new on the new tab page after every update.
+
 ## Download
 
 | System | File |

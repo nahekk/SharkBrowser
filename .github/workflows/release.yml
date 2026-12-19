@@ -9,6 +9,9 @@
 #   EVS_ACCOUNT_NAME, EVS_PASSWD  castLabs EVS account for the Widevine VMP signature
 #                                 (Windows, macOS). Without it Netflix, Disney+ and other
 #                                 services that require VMP refuse to play.
+#   SHARK_VMP_MAC_ARM64, SHARK_VMP_MAC_X64
+#                                 ready-made VMP signatures for macOS (npm run vmp:mac), instead
+#                                 of the account. New ones are needed for every Electron version.
 #   CSC_LINK, CSC_KEY_PASSWORD    code signing certificate (.pfx / .p12, base64).
 #                                 Without it macOS builds are signed ad hoc and Windows
 #                                 builds are unsigned.
@@ -127,7 +130,16 @@ jobs:
         env:
           EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
           EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+          MAC_ARM64: ${{ secrets.SHARK_VMP_MAC_ARM64 }}
+          MAC_X64: ${{ secrets.SHARK_VMP_MAC_X64 }}
         run: |
+          if [ "${{ matrix.name }}" = macos ] && [ -n "$MAC_ARM64" ] && [ -n "$MAC_X64" ]; then
+            python -m pip install --upgrade castlabs-evs
+            echo "SHARK_VMP_MAC_ARM64=$MAC_ARM64" >> "$GITHUB_ENV"
+            echo "SHARK_VMP_MAC_X64=$MAC_X64" >> "$GITHUB_ENV"
+            echo "SHARK_VMP=require" >> "$GITHUB_ENV"
+            exit 0
+          fi
           if [ -z "$EVS_ACCOUNT_NAME" ] || [ -z "$EVS_PASSWD" ]; then
             echo "::warning::No EVS_ACCOUNT_NAME / EVS_PASSWD secrets: this build has no VMP signature, so Netflix, Disney+ and other services that require VMP will refuse it."
             echo "SHARK_VMP=skip" >> "$GITHUB_ENV"
@@ -182,7 +194,9 @@ jobs:
 
       - name: Smoke test (macOS)
         if: matrix.name == 'macos'
-        run: node scripts/smoke.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke --wait-widevine
+        run: |
+          node scripts/smoke.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke --wait-widevine
+          node scripts/fullscreen.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke
 
       - name: Smoke test (Windows)
         if: matrix.name == 'windows'

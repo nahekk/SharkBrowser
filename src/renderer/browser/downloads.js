@@ -156,6 +156,25 @@ export class DownloadsUI {
     this.fill(el);
     setTimeout(() => el.classList.remove('opening'), 600);
     el.addEventListener('click', (e) => this.onClick(e));
+    // Finished files can be dragged straight onto a page or into another app.
+    el.addEventListener('pointerdown', (e) => {
+      const row = e.target.closest('.dl-item[draggable="true"]');
+      if (row && e.button === 0) ctx.api.invoke('downloads:prepareDrag', row.dataset.id);
+    });
+    el.addEventListener('dragstart', (e) => {
+      const row = e.target.closest?.('.dl-item[draggable="true"]');
+      e.preventDefault(); // the system takes over from here
+      if (!row) return;
+      row.classList.add('dragging');
+      ctx.api.invoke('downloads:drag', row.dataset.id).then((res) => {
+        row.classList.remove('dragging');
+        if (res === 'missing') ctx.ui.toast(t('downloads.missing'), 'warning');
+      }).catch(() => row.classList.remove('dragging'));
+      // Get out of the way, so the page underneath can take the file.
+      setTimeout(() => {
+        if (ctx.ui.popup === el) ctx.ui.closePopups();
+      }, 350);
+    });
     clearTimeout(this.autoTimer);
     if (auto) {
       el.classList.add('peek');
@@ -174,6 +193,7 @@ export class DownloadsUI {
   fill(el) {
     const items = this.list.slice(0, 8);
     const scroll = el.querySelector('.dl-list')?.scrollTop || 0;
+    if (el.querySelector('.dl-item.dragging')) return; // keep the row that is being dragged
     el.innerHTML = `
       <div class="dl-head">
         <span class="dl-title">${esc(t('downloads.title'))}</span>
@@ -186,6 +206,7 @@ export class DownloadsUI {
         <div class="dl-empty-title">${esc(t('downloads.empty'))}</div>
         <div class="dl-empty-text">${esc(t('downloads.emptyHint'))}</div>
       </div>`}
+      ${items.some((d) => d.state === 'completed') ? `<div class="dl-hint">${icon('drag')}<span>${esc(t('downloads.dragHint'))}</span></div>` : ''}
       ${this.list.length > items.length ? `<button class="dl-more" data-act="all">${esc(t('downloads.showAllCount', { n: this.list.length }))}</button>` : ''}`;
     const list = el.querySelector('.dl-list');
     if (list) list.scrollTop = scroll;
@@ -218,7 +239,7 @@ export class DownloadsUI {
     }
     const fresh = d.state === 'completed' && Date.now() - (d.endTime || 0) < 4000 && !this.flashed.has(d.id);
     if (fresh) setTimeout(() => this.flashed.add(d.id), 0);
-    return `<div class="dl-item state-${esc(d.state)}${fresh ? ' fresh' : ''}" data-id="${esc(d.id)}" style="--i:${i}">
+    return `<div class="dl-item state-${esc(d.state)}${fresh ? ' fresh' : ''}" data-id="${esc(d.id)}" style="--i:${i}"${d.state === 'completed' ? ' draggable="true"' : ''}>
       <div class="dl-tile" ${d.state === 'completed' ? 'data-act="open"' : ''}>${fileTile(d)}${d.state === 'completed' ? `<span class="dl-check">${icon('check')}</span>` : ''}</div>
       <div class="dl-body" ${d.state === 'completed' ? `data-act="open" title="${esc(t('downloads.open'))}"` : ''}>
         <div class="dl-name">${esc(d.filename)}</div>

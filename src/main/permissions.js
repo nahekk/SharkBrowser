@@ -48,8 +48,8 @@ function logicalPermissions(permission, details = {}) {
  * Storage Access API (reCAPTCHA, embedded sign-ins and comments) is answered at
  * once, never with a prompt. The frame waits for the answer, and sign-ins time
  * out meanwhile: Netflix's reCAPTCHA gives up after 2.5 s and the sign-in fails
- * with "Something went wrong". Shark keeps third-party cookies off the network
- * (shields.js), where a grant here would change nothing, so the answer follows
+ * with "Something went wrong". Shark keeps other sites' cookies in containers
+ * (cookies.js), where a grant here would change nothing, so the answer follows
  * that: allowed only where those cookies flow anyway.
  */
 function storageAccess(kind, wc) {
@@ -57,7 +57,7 @@ function storageAccess(kind, wc) {
   let top = '';
   try { top = wc && !wc.isDestroyed() ? wc.getURL() : ''; } catch { /* gone */ }
   if (!/^https?:/i.test(top)) return false;
-  return !require('./shields').blocksThirdPartyCookies(top);
+  return require('./shields').cookiePolicy(top) === 'allow';
 }
 
 function decisionFor(kind, origin, perm) {

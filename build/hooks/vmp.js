@@ -9,6 +9,11 @@
  *   python -m pip install --upgrade castlabs-evs
  *   python -m castlabs_evs.account reauth      (interactive; tokens expire monthly)
  *
+ * A macOS signature only depends on Electron's own framework binary, so it can be made
+ * once per Electron version on any computer (npm run vmp:mac) and handed to CI:
+ *   SHARK_VMP_MAC_ARM64, SHARK_VMP_MAC_X64   signature, base64
+ * Then no EVS account is needed for the build, only castlabs-evs to verify the result.
+ *
  * Order matters: the signature covers the final executable, so nothing may
  * change it afterwards.
  *  - macOS: before code signing (afterPack).
@@ -22,6 +27,9 @@
  * SHARK_PYTHON        python executable to use
  */
 const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Arch } = require('electron-builder');
 
 const tag = '[vmp]';
 
@@ -53,6 +61,18 @@ function mode() {
   return process.env.npm_lifecycle_event === 'release' ? 'require' : 'warn';
 }
 
+/** Puts a ready-made macOS signature next to the framework it belongs to. Returns false if there is none. */
+function placeMacSignature(context) {
+  const name = `SHARK_VMP_MAC_${Arch[context.arch].toUpperCase()}`;
+  const value = (process.env[name] || '').trim();
+  if (!value) return false;
+  const app = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+  const resources = path.join(app, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Versions', 'A', 'Resources');
+  fs.writeFileSync(path.join(resources, 'Electron Framework.sig'), Buffer.from(value, 'base64'));
+  console.log(`${tag} using the signature from ${name}`);
+  return true;
+}
+
 async function sign(context, phase) {
   const platform = context.electronPlatformName;
   if (platform !== 'win32' && platform !== 'darwin') return; // no VMP for Widevine on Linux
@@ -66,15 +86,16 @@ async function sign(context, phase) {
   }
   const dir = context.appOutDir;
   console.log(`${tag} signing ${dir}`);
-  const signed = evs(['sign-pkg', dir]);
+  const ready = platform === 'darwin' && placeMacSignature(context);
+  const signed = ready || evs(['sign-pkg', dir]);
   const verified = signed ? evs(['verify-pkg', dir]) : false;
   if (signed && verified) {
     console.log(`${tag} signed and verified`);
     return;
   }
-  const why = signed === null
-    ? 'python was not found (set SHARK_PYTHON)'
-    : 'castlabs_evs failed: is it installed (python -m pip install castlabs-evs) and are you signed in (python -m castlabs_evs.account reauth)?';
+  let why = 'castlabs_evs failed: is it installed (python -m pip install castlabs-evs) and are you signed in (python -m castlabs_evs.account reauth)?';
+  if (signed === null || verified === null) why = 'python was not found (set SHARK_PYTHON)';
+  else if (ready) why = 'castlabs_evs is missing, or the ready-made signature is for another Electron version (make new ones: npm run vmp:mac)';
   if (how === 'require') throw new Error(`${tag} VMP signing failed: ${why}`);
   console.warn(`${tag} NOT signed: ${why}\n${tag} The build works, but Widevine services that require VMP (Netflix, Disney+, ...) will refuse it.`);
 }

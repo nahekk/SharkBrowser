@@ -1,6 +1,7 @@
 // Small, safe Markdown renderer for Claude's answers. Everything is escaped
 // first; only a fixed set of constructs becomes HTML. Links must be http(s).
 import { esc } from './util.js';
+import { t } from './i18n.js';
 
 function inline(text) {
   let out = esc(text);
@@ -93,7 +94,7 @@ export function renderMarkdown(src) {
       const nl = part.indexOf('\n');
       const lang = nl >= 0 ? part.slice(0, nl).trim() : '';
       const code = (nl >= 0 ? part.slice(nl + 1) : part).replace(/\n$/, '');
-      html += `<div class="md-code"><div class="md-code-head"><span>${esc(lang || 'code')}</span><button class="md-copy" data-copy>Copy</button></div><pre><code>${esc(code)}</code></pre></div>`;
+      html += `<div class="md-code"><div class="md-code-head"><span>${esc(lang || 'code')}</span><button class="md-copy" data-copy>${esc(t('common.copy'))}</button></div><pre><code>${esc(code)}</code></pre></div>`;
     } else {
       html += blocks(part);
     }

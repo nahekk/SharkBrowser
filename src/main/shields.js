@@ -1,7 +1,7 @@
 'use strict';
 /*
  * Shark Shields: ad & tracker blocking (Ghostery engine with EasyList /
- * EasyPrivacy based lists), HTTPS upgrades, cross-site cookie blocking and
+ * EasyPrivacy based lists), HTTPS upgrades, cookie containers (cookies.js) and
  * Global Privacy Control. Electron allows a single webRequest listener per
  * event, so everything runs through one pipeline here.
  */
@@ -10,6 +10,7 @@ const path = require('node:path');
 const { app, net, ipcMain, webContents } = require('electron');
 const { ElectronBlocker, Request } = require('@ghostery/adblocker-electron');
 const { getDomain, getHostname } = require('tldts');
+const cookies = require('./cookies');
 const settings = require('./settings');
 const { stats, sites } = require('./data');
 const useragent = require('./useragent');
@@ -40,16 +41,6 @@ const pendingUpgrades = new Map(); // host -> { original, time }
 const hostOf = (url) => {
   try { return new URL(url).hostname; } catch { return ''; }
 };
-
-function siteOf(url) {
-  return getDomain(url) || getHostname(url) || '';
-}
-
-function isThirdParty(requestUrl, topUrl) {
-  const a = siteOf(requestUrl);
-  const b = siteOf(topUrl);
-  return Boolean(a && b && a !== b);
-}
 
 function topUrlOf(details) {
   const wc = details.webContents;
@@ -190,9 +181,9 @@ function shieldsActiveFor(topUrl) {
   return !sites.shieldsDown(hostOf(topUrl));
 }
 
-/** Whether third-party cookies are kept off the network on this page (see the two handlers below). */
-function blocksThirdPartyCookies(topUrl) {
-  return Boolean(settings.get('shields.blockThirdPartyCookies')) && shieldsActiveFor(topUrl);
+/** What happens to cookies of other sites on this page: 'container', 'block' or 'allow' (see cookies.js). */
+function cookiePolicy(topUrl) {
+  return shieldsActiveFor(topUrl) ? settings.get('shields.cookies') : 'allow';
 }
 
 function onBeforeRequest(details, callback) {
@@ -241,37 +232,37 @@ function onBeforeRequest(details, callback) {
   callback({});
 }
 
-function onBeforeSendHeaders(details, callback) {
+function onBeforeSendHeaders(details, callback, ses) {
   const headers = details.requestHeaders;
   useragent.applyToHeaders(details, details.resourceType === 'mainFrame' ? details.url : topUrlOf(details), headers);
   if (settings.get('shields.sendGPC')) headers['Sec-GPC'] = '1';
   if (settings.get('privacy.doNotTrack')) headers.DNT = '1';
-  if (details.resourceType !== 'mainFrame' && (headers.Cookie || headers.cookie)) {
-    const topUrl = topUrlOf(details);
-    if (blocksThirdPartyCookies(topUrl) && isThirdParty(details.url, topUrl)) {
-      delete headers.Cookie;
-      delete headers.cookie;
-    }
+  const done = () => callback({ requestHeaders: headers });
+  if (details.resourceType === 'mainFrame') {
+    done();
+    return;
   }
-  callback({ requestHeaders: headers });
+  const topUrl = topUrlOf(details);
+  const lookup = cookies.onRequest(details, ses, topUrl, cookiePolicy(topUrl), headers);
+  if (lookup) lookup.then(done);
+  else done();
 }
 
-function onHeadersReceived(details, callback) {
+function onHeadersReceived(details, callback, ses) {
   const headers = details.responseHeaders || {};
-  const { resourceType } = details;
-  let changed = false;
-
-  if (resourceType !== 'mainFrame') {
-    const topUrl = topUrlOf(details);
-    if (blocksThirdPartyCookies(topUrl) && isThirdParty(details.url, topUrl)) {
-      for (const name of Object.keys(headers)) {
-        if (name.toLowerCase() === 'set-cookie') {
-          delete headers[name];
-          changed = true;
-        }
-      }
-    }
+  if (details.resourceType === 'mainFrame') {
+    addPolicies(details, headers, false, callback);
+    return;
   }
+  const topUrl = topUrlOf(details);
+  const changed = cookies.onResponse(details, ses, topUrl, cookiePolicy(topUrl), headers);
+  if (changed instanceof Promise) changed.then((value) => addPolicies(details, headers, value, callback));
+  else addPolicies(details, headers, changed, callback);
+}
+
+/** Adds the filter lists' content security policies to pages and frames, then answers the request. */
+function addPolicies(details, headers, changed, callback) {
+  const { resourceType } = details;
 
   if (engine && (resourceType === 'mainFrame' || resourceType === 'subFrame')) {
     const topUrl = resourceType === 'mainFrame' ? details.url : topUrlOf(details);
@@ -357,8 +348,8 @@ function attach(ses) {
   ses.registerPreloadScript({ type: 'frame', filePath: COSMETIC_PRELOAD });
   const filter = { urls: ['<all_urls>'] };
   ses.webRequest.onBeforeRequest(filter, onBeforeRequest);
-  ses.webRequest.onBeforeSendHeaders(filter, onBeforeSendHeaders);
-  ses.webRequest.onHeadersReceived(filter, onHeadersReceived);
+  ses.webRequest.onBeforeSendHeaders(filter, (details, callback) => onBeforeSendHeaders(details, callback, ses));
+  ses.webRequest.onHeadersReceived(filter, (details, callback) => onHeadersReceived(details, callback, ses));
 }
 
 function init() {
@@ -378,7 +369,7 @@ module.exports = {
   tabInfo,
   upgradeFallback,
   upgradeCommitted,
-  blocksThirdPartyCookies,
+  cookiePolicy,
   isReady: () => Boolean(engine),
   mode: () => engineMode,
 };

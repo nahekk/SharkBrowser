@@ -76,7 +76,7 @@ const SECTIONS = [
     rows: [
       { type: 'seg', key: 'shields.adblock', title: 'settings.adblock', desc: 'settings.adblockDesc', options: opt('settings.adblock', ['aggressive', 'standard', 'off']) },
       { type: 'switch', key: 'shields.httpsOnly', title: 'settings.httpsOnly', desc: 'settings.httpsOnlyDesc' },
-      { type: 'switch', key: 'shields.blockThirdPartyCookies', title: 'settings.cookies3p', desc: 'settings.cookies3pDesc' },
+      { type: 'select', key: 'shields.cookies', title: 'settings.cookies', desc: 'settings.cookiesDesc', options: opt('settings.cookies', ['container', 'block', 'allow']), restartFor: (a, b) => (a === 'allow') !== (b === 'allow') },
       { type: 'switch', key: 'shields.sendGPC', title: 'settings.gpc', desc: 'settings.gpcDesc' },
       { type: 'switch', key: 'shields.webrtcProtection', title: 'settings.webrtc', desc: 'settings.webrtcDesc' },
       { type: 'custom', render: renderShieldsDown },
@@ -135,10 +135,11 @@ const SECTIONS = [
     id: 'claude', icon: 'sparkles', title: 'settings.section.claude', sub: 'settings.claudeSub',
     rows: [
       { type: 'switch', key: 'claude.enabled', title: 'settings.claudeEnabled', desc: 'settings.claudeEnabledDesc' },
-      { type: 'custom', render: renderClaudeKey },
-      { type: 'select', key: 'claude.model', title: 'settings.claudeModel', desc: 'settings.claudeModelDesc', options: raw([['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]) },
-      { type: 'seg', key: 'claude.effort', title: 'settings.claudeEffort', desc: 'settings.claudeEffortDesc', options: opt('settings.effort', ['low', 'medium', 'high']) },
-      { type: 'switch', key: 'claude.includePage', title: 'settings.claudePage', desc: 'settings.claudePageDesc' },
+      { type: 'seg', key: 'claude.mode', title: 'settings.claudeMode', desc: 'settings.claudeModeDesc', options: [['account', 'claude.mode.account', 'user'], ['api', 'claude.mode.api', 'key']] },
+      { type: 'custom', render: renderClaudeKey, when: () => settings.claude.mode === 'api' },
+      { type: 'select', key: 'claude.model', title: 'settings.claudeModel', desc: 'settings.claudeModelDesc', when: () => settings.claude.mode === 'api', options: raw([['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-fable-5-2', 'Claude Fable 5.2'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]) },
+      { type: 'select', key: 'claude.effort', title: 'settings.claudeEffort', desc: 'settings.claudeEffortDesc', when: () => settings.claude.mode === 'api', options: opt('settings.effort', ['low', 'medium', 'high', 'xhigh', 'max']) },
+      { type: 'switch', key: 'claude.includePage', title: 'settings.claudePage', desc: 'settings.claudePageDesc', when: () => settings.claude.mode === 'api' },
     ],
   },
   {
@@ -181,6 +182,8 @@ function optionsOf(row) {
   return list.map(([value, label, isRaw, ic]) => ({ value, label: isRaw === true ? label : t(label), icon: typeof isRaw === 'string' ? isRaw : ic }));
 }
 
+const restartToast = () => toast(t('settings.restartNeeded'), { action: t('settings.restart'), onAction: () => api.invoke('app:relaunch'), duration: 8000 });
+
 function buildRow(row) {
   const el = document.createElement('div');
   el.className = 'row';
@@ -193,7 +196,7 @@ function buildRow(row) {
     });
     input.addEventListener('change', async () => {
       await set(row.key, input.checked);
-      if (row.restart) toast(t('settings.restartNeeded'), { action: t('settings.restart'), onAction: () => api.invoke('app:relaunch'), duration: 8000 });
+      if (row.restart) restartToast();
     });
     return { el, update: () => { input.checked = Boolean(get(row.key)); } };
   }
@@ -201,7 +204,11 @@ function buildRow(row) {
     const options = optionsOf(row);
     el.innerHTML = rowShell(row, `<select class="input">${options.map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select>`);
     const select = el.querySelector('select');
-    select.addEventListener('change', () => set(row.key, row.numeric ? Number(select.value) : select.value));
+    select.addEventListener('change', async () => {
+      const before = get(row.key);
+      await set(row.key, row.numeric ? Number(select.value) : select.value);
+      if (row.restartFor?.(before, get(row.key))) restartToast();
+    });
     return { el, update: () => { select.value = String(get(row.key)); } };
   }
   if (row.type === 'seg') {
@@ -359,7 +366,7 @@ function renderNtpBackground(el) {
 
 function renderToolbarButtons(el) {
   el.classList.add('column');
-  const items = [['shields', 'shieldCheck', 'settings.toolbar.shields'], ['volume', 'volumeBoost', 'settings.toolbar.volume'], ['extensions', 'puzzle', 'settings.toolbar.extensions'], ['downloads', 'download', 'settings.toolbar.downloads']];
+  const items = [['shields', 'shieldCheck', 'settings.toolbar.shields'], ['volume', 'volumeBoost', 'settings.toolbar.volume'], ['cookies', 'cookie', 'settings.toolbar.cookies'], ['extensions', 'puzzle', 'settings.toolbar.extensions'], ['downloads', 'download', 'settings.toolbar.downloads']];
   el.innerHTML = `
     <div class="row-text"><div class="row-title">${esc(t('settings.toolbar'))}</div><div class="row-desc">${esc(t('settings.toolbarDesc'))}</div></div>
     <div class="chips">${items.map(([key, ic, label]) => `<button type="button" class="chip-toggle" data-key="toolbar.${key}">${icon(ic, 'icon icon-s')}<span>${esc(t(label))}</span>${icon('check', 'icon icon-s tick')}</button>`).join('')}</div>`;
@@ -732,6 +739,7 @@ function renderAbout(el) {
           <div class="ver">${esc(t('settings.version', { v: info?.version || '…' }))} · Chromium ${esc(info?.chrome || '…')}</div>
           <div class="update-line" style="margin-top:10px">${line}</div>
         </div>
+        <button class="btn ghost" data-act="news">${icon('spark', 'icon icon-s')}${esc(t('whatsnew.title'))}</button>
         <button class="btn ghost" data-link="https://github.com/nahekk/SharkBrowser">${icon('github', 'icon icon-s')}GitHub</button>
       </div>
       <div class="kv">
@@ -745,6 +753,10 @@ function renderAbout(el) {
         <b>${esc(t('settings.license'))}</b><span>MIT</span>
       </div>`;
     el.querySelector('[data-link]').addEventListener('click', (e) => api.invoke('app:openExternal', `${e.currentTarget.dataset.link}`));
+    el.querySelector('[data-act="news"]').addEventListener('click', async () => {
+      await api.invoke('settings:set', 'newTab.whatsNewSeen', '');
+      window.open('shark://newtab/', '_blank');
+    });
     el.querySelector('[data-act="check"]')?.addEventListener('click', async () => { update = await api.invoke('update:check'); draw(); });
     el.querySelector('[data-act="download"]')?.addEventListener('click', () => api.invoke('update:download'));
     el.querySelector('[data-act="install"]')?.addEventListener('click', () => api.invoke('update:install'));

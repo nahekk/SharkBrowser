@@ -16,6 +16,7 @@ const permissions = require('./permissions');
 const downloads = require('./downloads');
 const favicons = require('./favicons');
 const claude = require('./claude');
+const claudePanel = require('./claude-panel');
 const updater = require('./updater');
 const tor = require('./tor');
 const search = require('./search');
@@ -26,6 +27,7 @@ const extensions = require('./extensions');
 const print = require('./print');
 const tabdrag = require('./tabdrag');
 const volume = require('./volume');
+const cookies = require('./cookies');
 const { PAGE_HOSTS } = require('./protocol');
 const { history, pins, bookmarks, sites, stats, session: sessionData, isWebURL } = require('./data');
 
@@ -61,6 +63,8 @@ function guest(id) {
   const wc = webContents.fromId(Number(id));
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' ? wc : null;
 }
+
+const MAX_COOKIE_TEXT = 4 * 1024 * 1024;
 
 function str(value, max = 4096) {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -313,6 +317,39 @@ function init() {
   });
   handle('shields:setSite', 'ui', (_event, host, up) => sites.setShields(str(host, 255), Boolean(up)));
 
+  /* ---------------- Cookies (the toolbar's cookie editor) ---------------- */
+  handle('cookies:list', 'ui', (_event, id) => cookies.list(guest(id)));
+  handle('cookies:save', 'ui', (_event, id, original, next) => cookies.save(guest(id), original, next));
+  handle('cookies:remove', 'ui', (_event, id, list) => cookies.remove(guest(id), list));
+  handle('cookies:clear', 'ui', (_event, id, what) => cookies.clear(guest(id), what === 'container' ? 'container' : 'site'));
+  handle('cookies:import', 'ui', (_event, id, text, target) => cookies.importText(guest(id), str(text, MAX_COOKIE_TEXT), ['original', 'here'].includes(target) ? target : undefined));
+  handle('cookies:copy', 'ui', async (_event, id, format) => {
+    const out = await cookies.exportText(guest(id), str(format, 20));
+    if (out?.count) clipboard.writeText(out.text);
+    return out ? out.count : null;
+  });
+  handle('cookies:saveFile', 'ui', async (event, id, format) => {
+    const out = await cookies.exportText(guest(id), str(format, 20));
+    if (!out?.count) return out ? 0 : null;
+    const ext = format === 'json' ? 'json' : 'txt';
+    const { canceled, filePath } = await dialog.showSaveDialog(senderWindow(event) || undefined, {
+      defaultPath: require('node:path').join(downloads.downloadsDir(), `cookies-${out.host.replace(/[^\w.-]/g, '_')}.${ext}`),
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    if (canceled || !filePath) return null;
+    fs.writeFileSync(filePath, out.text, { mode: 0o600 }); // cookies can hold a login
+    return out.count;
+  });
+  handle('cookies:openFile', 'ui', async (event) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(senderWindow(event) || undefined, {
+      properties: ['openFile'],
+      filters: [{ name: 'JSON, cookies.txt', extensions: ['json', 'txt'] }, { name: '*', extensions: ['*'] }],
+    });
+    if (canceled || !filePaths[0]) return null;
+    if (fs.statSync(filePaths[0]).size > MAX_COOKIE_TEXT) return { error: 'FORMAT' };
+    return { text: fs.readFileSync(filePaths[0], 'utf8') };
+  });
+
   /* ---------------- Tor ---------------- */
   handle('tor:status', 'page', () => tor.status());
   handle('tor:newIdentity', 'ui', async () => {
@@ -345,6 +382,10 @@ function init() {
     return true;
   });
   handle('claude:cancel', 'ui', (_event, requestId) => claude.cancel(str(requestId, 64)));
+  handle('claude:insert', 'ui', async (event, panelId, { prompt, tabId } = {}) => {
+    if (senderKind(event) === 'tor') return 'gone';
+    return claudePanel.insert(panelId, { prompt: str(prompt, 20000), page: tabId ? await claude.readPage(tabId) : null });
+  });
   handle('claude:setKey', 'page', (_event, key) => claude.setApiKey(str(key, 500)));
 
   /* ---------------- Settings ---------------- */
@@ -540,6 +581,8 @@ function init() {
   });
   handle('downloads:open', 'page', (event, id) => downloads.open(str(id, 64), senderWindow(event)));
   handle('downloads:show', 'page', (_event, id) => downloads.show(str(id, 64)));
+  handle('downloads:prepareDrag', 'page', (event, id) => downloads.prepareDrag(str(id, 64), senderKind(event)));
+  handle('downloads:drag', 'page', (event, id) => downloads.drag(str(id, 64), senderKind(event), event.sender.hostWebContents || event.sender));
   handle('downloads:control', 'page', (_event, id, action) => downloads.control(str(id, 64), str(action, 10)));
   handle('downloads:remove', 'page', (_event, id) => downloads.remove(str(id, 64)));
   handle('downloads:clear', 'page', () => downloads.clear());

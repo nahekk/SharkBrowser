@@ -7,6 +7,7 @@ import { Omnibox } from './omnibox.js';
 import { ClaudePanel } from './claude.js';
 import { UI } from './ui.js';
 import { DownloadsUI } from './downloads.js';
+import { CookiesUI } from './cookies.js';
 import { PrintDialog } from './print.js';
 import { ExtensionsUI } from './extensions.js';
 import { Tools } from './tools.js';
@@ -38,6 +39,7 @@ async function boot() {
   ctx.omnibox = new Omnibox();
   ctx.ui = new UI();
   ctx.downloadsUI = new DownloadsUI();
+  ctx.cookiesUI = new CookiesUI();
   ctx.print = new PrintDialog();
   ctx.tools = new Tools();
   ctx.ext = new ExtensionsUI();

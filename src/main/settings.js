@@ -11,6 +11,12 @@ const events = new EventEmitter();
 if ((store.data.schemaVersion || 0) < SCHEMA_VERSION) {
   const from = store.data.schemaVersion || 0;
   if (from < 2) store.data.bookmarksBar = 'always'; // 0.2: the bookmarks bar is shown on every page
+  if (from < 3) {
+    // 0.4.3: the "block third-party cookies" switch became containers / block / allow.
+    if (store.data.shields.blockThirdPartyCookies === false) store.data.shields.cookies = 'allow';
+    delete store.data.shields.blockThirdPartyCookies;
+    if (store.data.claude.apiKeyEnc) store.data.claude.mode = 'api'; // keep working the way it was set up
+  }
   store.data.schemaVersion = SCHEMA_VERSION;
   store.save();
 }

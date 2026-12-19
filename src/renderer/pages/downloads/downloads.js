@@ -90,7 +90,7 @@ function render() {
       ctl = `<button class="btn" data-act="retry">${icon('reload', 'icon icon-s')}${esc(t('downloads.retry'))}</button>
              <button class="icon-btn danger" data-act="remove" title="${esc(t('downloads.removeFromList'))}">${icon('close')}</button>`;
     }
-    html += `<div class="dl ${cls}" data-id="${esc(d.id)}">
+    html += `<div class="dl ${cls}" data-id="${esc(d.id)}"${d.state === 'completed' ? ` draggable="true" title="${esc(t('downloads.dragHint'))}"` : ''}>
       <div class="ficon">${icon(d.state === 'completed' ? 'check' : d.state === 'progressing' ? 'download' : 'warning')}${ext ? `<span class="ext">${esc(ext)}</span>` : ''}</div>
       <div class="body">
         ${d.state === 'completed' ? `<a class="name" href="#" data-act="open" title="${esc(d.savePath || d.filename)}">${esc(d.filename)}</a>` : `<span class="name" title="${esc(d.filename)}">${esc(d.filename)}</span>`}
@@ -133,6 +133,17 @@ function setup() {
         break;
       default:
     }
+  });
+  $('list').addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.dl[draggable="true"]');
+    if (row && e.button === 0) api.invoke('downloads:prepareDrag', row.dataset.id);
+  });
+  $('list').addEventListener('dragstart', async (e) => {
+    const row = e.target.closest?.('.dl');
+    e.preventDefault(); // the system drags the file itself, not the link
+    if (!row || row.getAttribute('draggable') !== 'true') return;
+    const res = await api.invoke('downloads:drag', row.dataset.id);
+    if (res === 'missing') toast(t('downloads.missing'));
   });
   $('filter').addEventListener('input', debounce(() => {
     query = $('filter').value.trim();

@@ -41,6 +41,7 @@ export class Tab {
     this.blocked = 0;
     this.error = null;
     this.crashed = false;
+    this.htmlFullscreen = false;
     this.ready = false;
     this.wcId = null;
     this.webview = null;
@@ -175,6 +176,7 @@ export class Tab {
     on('render-process-gone', () => {
       this.crashed = true;
       this.loading = false;
+      this.setFullscreen(false);
       this.render();
       this.mgr.emit(this, 'error');
     });
@@ -190,9 +192,20 @@ export class Tab {
         this.render();
       }, 400);
     });
-    on('enter-html-full-screen', () => this.mgr.emit(this, 'fullscreen', true));
-    on('leave-html-full-screen', () => this.mgr.emit(this, 'fullscreen', false));
+    on('enter-html-full-screen', () => this.setFullscreen(true));
+    on('leave-html-full-screen', () => this.setFullscreen(false));
     on('focus', () => ctx.ui?.closePopups());
+  }
+
+  /** The page (a video, a game) fills the screen, see UI.setHtmlFullscreen. */
+  setFullscreen(on) {
+    if (this.htmlFullscreen === on) return;
+    this.htmlFullscreen = on;
+    this.mgr.emit(this, 'fullscreen', on);
+  }
+
+  leaveFullscreen() {
+    if (this.htmlFullscreen) this.webview.executeJavaScript('document.fullscreenElement && document.exitFullscreen()').catch(() => {});
   }
 
   setUrl(url) {

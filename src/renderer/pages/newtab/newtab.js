@@ -2,11 +2,13 @@ import { loadLocale, applyI18n, t, dateLocale, formatNumber, compactNumber } fro
 import { applyAppearance } from '/shared/page.js';
 import { applyIcons, icon } from '/shared/icons.js';
 import { esc, hostOf, formatBytes, formatDuration, letterTile, countUp, debounce } from '/shared/util.js';
+import { syncWhatsNew } from './whatsnew.js';
 
 const api = window.shark;
 let settings;
 let engines;
 let kind = 'normal';
+const whatsNew = () => syncWhatsNew(settings.newTab.whatsNewSeen, (version) => api.invoke('settings:set', 'newTab.whatsNewSeen', version));
 const $ = (id) => document.getElementById(id);
 
 /* ------------------------------------------------------------------ */
@@ -648,7 +650,10 @@ async function init() {
       return;
     }
     applyAppearance(settings);
-    if (kind === 'normal') await loadUserBackground();
+    if (kind === 'normal') {
+      await loadUserBackground();
+      whatsNew();
+    }
     applySettings();
     if (engineChanged) {
       renderEngine();
@@ -663,6 +668,7 @@ async function init() {
     renderEngine();
   });
   document.body.classList.remove('loading');
+  if (kind === 'normal') whatsNew();
   if (!document.hasFocus()) $('search-input').blur();
 }
 

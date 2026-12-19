@@ -78,5 +78,8 @@ jobs:
             - `npm run check` passed.
 
             Before merging, start the app once (`npm start`), open a few sites and play a Widevine video.
-            After merging, tag a release (`npm version patch && git push --follow-tags`) so users get the new Chromium.
+            After merging:
+            1. Run `npm run vmp:mac` and the commands it prints: macOS builds need new Widevine signatures for every Electron version.
+            2. Set the new version and describe it in `src/renderer/pages/newtab/whatsnew.js` (the check fails otherwise).
+            3. Tag a release (`npm version patch && git push --follow-tags`) so users get the new Chromium.
           labels: chromium

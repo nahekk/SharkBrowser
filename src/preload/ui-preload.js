@@ -2,7 +2,7 @@
 /* Bridge for the browser chrome (tabs, toolbar, panels). */
 const { contextBridge, ipcRenderer } = require('electron');
 
-const INVOKE = /^(ui|win|app|tab|session|permission|suggest|omnibox|shields|tor|claude|settings|update|stats|topsites|pins|favicons|history|bookmarks|downloads|browsingData|sites|page|ext|print|media|engines|autofill|passwords|drag):[A-Za-z]+$/;
+const INVOKE = /^(ui|win|app|tab|session|permission|suggest|omnibox|shields|tor|claude|settings|update|stats|topsites|pins|favicons|history|bookmarks|downloads|browsingData|sites|page|ext|print|media|engines|autofill|passwords|drag|cookies):[A-Za-z]+$/;
 const EVENTS = new Set([
   'shortcut',
   'drag:over',
@@ -39,6 +39,7 @@ const EVENTS = new Set([
   'permission:request',
   'tor:status',
   'claude:delta',
+  'claude:thinking',
   'claude:done',
   'claude:error',
   'claude:page',

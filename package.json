@@ -1,7 +1,7 @@
 {
   "name": "sharkbrowser",
   "productName": "Shark",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "Shark Browser: a fast, private and beautiful Chromium-based browser.",
   "main": "src/main/main.js",
   "author": "nahekk",
@@ -19,6 +19,7 @@
     "icons": "node scripts/build-icons.js",
     "fetch-tor": "node scripts/fetch-tor.js",
     "check": "node scripts/check.js",
+    "vmp:mac": "node scripts/vmp-mac.js",
     "dist": "npm run icons && electron-builder",
     "dist:win": "npm run icons && electron-builder --win",
     "dist:mac": "npm run icons && electron-builder --mac",

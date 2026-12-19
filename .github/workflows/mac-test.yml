@@ -1,0 +1,20 @@
+name: macOS test
+on:
+  push:
+    branches: ['test/**']
+permissions:
+  contents: read
+jobs:
+  released:
+    runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: gh release download v0.4.2 -p 'Shark-0.4.2-arm64.zip' && mkdir app && ditto -xk Shark-0.4.2-arm64.zip app && xattr -cr app && ls app
+      - run: node scripts/fullscreen.mjs app/Shark.app/Contents/MacOS/Shark --out out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: fullscreen, path: out }

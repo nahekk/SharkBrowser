@@ -187,8 +187,8 @@ jobs:
           [ "$(lipo -archs dist/mac/Shark.app/Contents/MacOS/Shark)" = x86_64 ]
           [ "$(lipo -archs dist/mac-arm64/Shark.app/Contents/MacOS/Shark)" = arm64 ]
           if [ "$SHARK_VMP" = require ]; then
-            python -m castlabs_evs.vmp verify-pkg dist/mac-arm64/Shark.app
-            python -m castlabs_evs.vmp verify-pkg dist/mac/Shark.app
+            python -m castlabs_evs.vmp verify-pkg dist/mac-arm64
+            python -m castlabs_evs.vmp verify-pkg dist/mac
           fi
           for dmg in dist/*.dmg; do hdiutil verify "$dmg"; done
 

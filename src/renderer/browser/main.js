@@ -61,6 +61,7 @@ async function boot() {
     const tab = ctx.tabs.byWebContents(tabId);
     if (tab) ctx.tabs.close(tab);
   });
+  api.on('tab:download', ({ tabId }) => ctx.tabs.releaseDownloadTab(tabId));
   api.on('print:open', ({ tabId }) => {
     const tab = ctx.tabs.byWebContents(tabId) || ctx.tabs.active;
     if (!tab) return;
@@ -79,6 +80,7 @@ async function boot() {
     if (tab) tab.error = null;
   });
   api.on('win:state', (state) => ctx.ui.onWinState(state));
+  api.on('win:leftFullscreen', () => ctx.ui.onLeftFullscreen());
   api.on('win:confirmClose', (info) => ctx.ui.confirmClose(info));
   api.on('shields:count', (wcId, count) => ctx.ui.onShieldsCount(wcId, count));
   api.on('permission:request', (req) => ctx.ui.onPermissionRequest(req));

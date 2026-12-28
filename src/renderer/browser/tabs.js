@@ -634,6 +634,14 @@ export class TabManager {
     this.persist();
   }
 
+  /** A tab opened for a link that turned out to be a download: close it, or show the new tab page if it is the only one. */
+  releaseDownloadTab(wcId) {
+    const tab = this.tabs.find((t) => t.webview && safe(() => t.webview.getWebContentsId(), null) === wcId);
+    if (!tab) return;
+    if (this.tabs.length > 1) this.close(tab, { moved: true }); // nothing to reopen
+    else tab.navigate(NEWTAB);
+  }
+
   closeOthers(keep) {
     for (const t of [...this.tabs]) if (t !== keep && !t.pinned) this.close(t);
   }

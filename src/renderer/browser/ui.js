@@ -1268,8 +1268,10 @@ export class UI {
     if (this.app.classList.contains('html-fullscreen') === on) return;
     clearTimeout(this.fullscreenTimer);
     if (on) this.fullscreenBefore = this.app.classList.contains('fullscreen');
+    if (on && isMac) this.windowFullscreen = true; // the window follows, even if the page leaves before it says so
     this.app.classList.toggle('html-fullscreen', on);
     ctx.tabs?.layout();
+    this.releaseFullscreen();
     if (on || !isMac || this.fullscreenBefore) return;
     // Should the window still be in full screen once the animation is over, take it out.
     this.fullscreenTimer = setTimeout(() => {
@@ -1277,7 +1279,25 @@ export class UI {
     }, 1800);
   }
 
+  /**
+   * Chromium puts the <webview> into full screen in this document too, and on macOS leaves it there when
+   * the page is done: the page then stays on top of everything and covers the tabs and the address bar.
+   * Take it out, but only once the window itself is completely back: during the change exitFullscreen()
+   * never finishes, and neither does any call after it.
+   */
+  releaseFullscreen() {
+    if (this.windowFullscreen || !document.fullscreenElement || this.app.classList.contains('html-fullscreen')) return;
+    document.exitFullscreen().catch(() => {});
+  }
+
+  /** The window has finished leaving full screen. */
+  onLeftFullscreen() {
+    this.windowFullscreen = false;
+    this.releaseFullscreen();
+  }
+
   onWinState({ fullscreen = false, maximized = false } = {}) {
+    if (fullscreen) this.windowFullscreen = true; // until onLeftFullscreen
     const left = !fullscreen && this.app.classList.contains('fullscreen');
     this.app.classList.toggle('fullscreen', Boolean(fullscreen));
     // Maximized: tabs reach the very top edge of the screen, so they stay clickable there.

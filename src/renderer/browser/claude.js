@@ -8,9 +8,11 @@ import { esc } from '/shared/util.js';
 import { renderMarkdown } from '/shared/markdown.js';
 
 export const MODELS = [
-  ['claude-opus-5-5', 'Opus 5.5', 'opus'],
+  ['claude-opus-5-6', 'Opus 5.6', 'opus'],
+  ['claude-opus-5-5', 'Opus 5.5', 'opusPrevious'],
   ['claude-fable-5-2', 'Fable 5.2', 'fable'],
-  ['claude-sonnet-5-5', 'Sonnet 5.5', 'sonnet'],
+  ['claude-sonnet-5-6', 'Sonnet 5.6', 'sonnet'],
+  ['claude-sonnet-5-5', 'Sonnet 5.5', 'sonnetPrevious'],
   ['claude-haiku-5-5', 'Haiku 5.5', 'haiku'],
 ];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];

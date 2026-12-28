@@ -160,6 +160,10 @@ async function createWindow(opts = {}) {
     win.webContents.send('win:state', state);
   };
   for (const ev of ['enter-full-screen', 'leave-full-screen', 'maximize', 'unmaximize']) win.on(ev, () => sendState(true));
+  // win:state can say so while macOS still animates the window; this is the end of it (see UI.releaseFullscreen).
+  win.on('leave-full-screen', () => {
+    if (!win.isDestroyed()) win.webContents.send('win:leftFullscreen');
+  });
   // Full screen on macOS ends with an animation: check once more when the window has its final size.
   let stateTimer = null;
   win.on('resize', () => {
@@ -196,7 +200,11 @@ async function createWindow(opts = {}) {
       console.log('[ui]', event.message);
     });
   }
-  win.webContents.on('did-start-loading', () => { info.ready = false; });
+  // Only a (re)load of the UI itself: did-start-loading also fires for every tab that is added, and
+  // links from other apps then waited forever for a ui:ready that never came.
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) info.ready = false;
+  });
   win.webContents.on('will-navigate', (event) => event.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 

@@ -118,7 +118,7 @@ const ENUMS = {
   'newTab.font': ['outfit', 'grotesk', 'rounded', 'system'],
   'newTab.tileSize': ['small', 'medium', 'large'],
   'claude.mode': ['', 'account', 'api'],
-  'claude.model': ['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  'claude.model': ['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
   'claude.effort': ['low', 'medium', 'high', 'xhigh', 'max'],
   'passwords.autoLockMinutes': [0, 1, 5, 15, 30, 60, 240],
 };

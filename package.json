@@ -1,7 +1,7 @@
 {
   "name": "sharkbrowser",
   "productName": "Shark",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Shark Browser: a fast, private and beautiful Chromium-based browser.",
   "main": "src/main/main.js",
   "author": "nahekk",

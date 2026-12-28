@@ -61,7 +61,7 @@ async function connect(target) {
     if (res.exceptionDetails) throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text);
     return res.result.value;
   };
-  return { evaluate, close: () => ws.close() };
+  return { send, evaluate, close: () => ws.close() };
 }
 
 function screen(name) {
@@ -79,7 +79,8 @@ const PAGE = `<!doctype html><title>Full screen test</title><style>body{margin:0
 <script>window.log=[];document.addEventListener('fullscreenchange',()=>log.push([Math.round(performance.now()),!!document.fullscreenElement]))</script>`;
 
 const STATE = `(() => { const r = document.getElementById('chrome-top').getBoundingClientRect(); const c = document.getElementById('content').getBoundingClientRect();
-  return { cls: document.getElementById('app').className, top: [Math.round(r.top), Math.round(r.height)], content: [Math.round(c.top), Math.round(c.height)], win: [screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight], events: window.__ws.splice(0) }; })()`;
+  return { cls: document.getElementById('app').className, top: [Math.round(r.top), Math.round(r.height)], content: [Math.round(c.top), Math.round(c.height)], win: [screenX, screenY, outerWidth, outerHeight, innerWidth, innerHeight], events: window.__ws.splice(0),
+    onTop: Boolean(document.elementFromPoint(innerWidth / 2, r.top + r.height / 2)?.closest('#chrome-top')), held: Boolean(document.fullscreenElement) }; })()`;
 
 async function main() {
   fs.mkdirSync(out, { recursive: true });
@@ -95,6 +96,7 @@ async function main() {
     await ui.evaluate(`window.__ws = []; shark.on('win:state', (s) => window.__ws.push([Math.round(performance.now()), s.fullscreen, s.maximized])); 0`);
     await sleep(2500);
     const before = await ui.evaluate(STATE);
+    before.page = await page.evaluate('innerHeight');
     console.log('     before ', JSON.stringify(before));
     screen('0-before');
 
@@ -103,6 +105,7 @@ async function main() {
     const settled = async (label) => {
       await sleep(3500);
       const s = await ui.evaluate(STATE);
+      s.page = await page.evaluate('innerHeight');
       console.log(`     ${label}`, JSON.stringify(s));
       screen(label);
       return s;
@@ -110,6 +113,8 @@ async function main() {
     const back = (s, what) => {
       check(!/\bfullscreen\b|html-fullscreen/.test(s.cls), `${what}: the window is back to normal`);
       check(s.top[0] === 0 && s.top[1] > 60, `${what}: tabs and address bar are visible (${s.top})`);
+      check(s.onTop && !s.held, `${what}: the page doesn't cover them`);
+      check(Math.abs(s.page - before.page) <= 1, `${what}: the page has its old height (${s.page} / ${before.page})`);
       check(Math.abs(s.content[0] - before.content[0]) <= 1, `${what}: the page starts below them (${s.content[0]})`);
       check(Math.abs(s.win[3] - before.win[3]) <= 2 && Math.abs(s.win[5] - before.win[5]) <= 2, `${what}: same window size (${s.win} / ${before.win})`);
     };
@@ -131,12 +136,18 @@ async function main() {
     await exit();
     back(await settled('5-after-quick'), 'exit during the animation');
 
+    await enter();
+    await settled('5-video');
+    for (const type of ['rawKeyDown', 'keyUp']) await page.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27 });
+    back(await settled('5-after-escape'), 'Esc');
+
     await ui.evaluate(`shark.invoke('win:fullscreen', true)`);
     await settled('6-window-fullscreen');
     await enter();
     await settled('7-video-in-fullscreen-window');
     await exit();
     const still = await settled('8-after-video-in-fullscreen-window');
+    check(still.onTop && !still.held, 'video in a full screen window: the tabs and address bar are back on top');
     check(/\bfullscreen\b/.test(still.cls) && !/html-fullscreen/.test(still.cls), 'a window that was in full screen before the video stays in full screen');
     await ui.evaluate(`shark.invoke('win:fullscreen', false)`);
     back(await settled('9-after-window'), 'window full screen');

@@ -137,7 +137,7 @@ const SECTIONS = [
       { type: 'switch', key: 'claude.enabled', title: 'settings.claudeEnabled', desc: 'settings.claudeEnabledDesc' },
       { type: 'seg', key: 'claude.mode', title: 'settings.claudeMode', desc: 'settings.claudeModeDesc', options: [['account', 'claude.mode.account', 'user'], ['api', 'claude.mode.api', 'key']] },
       { type: 'custom', render: renderClaudeKey, when: () => settings.claude.mode === 'api' },
-      { type: 'select', key: 'claude.model', title: 'settings.claudeModel', desc: 'settings.claudeModelDesc', when: () => settings.claude.mode === 'api', options: raw([['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-fable-5-2', 'Claude Fable 5.2'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]) },
+      { type: 'select', key: 'claude.model', title: 'settings.claudeModel', desc: 'settings.claudeModelDesc', when: () => settings.claude.mode === 'api', options: raw([['claude-opus-5-6', 'Claude Opus 5.6'], ['claude-opus-5-5', 'Claude Opus 5.5'], ['claude-fable-5-2', 'Claude Fable 5.2'], ['claude-sonnet-5-6', 'Claude Sonnet 5.6'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5']]) },
       { type: 'select', key: 'claude.effort', title: 'settings.claudeEffort', desc: 'settings.claudeEffortDesc', when: () => settings.claude.mode === 'api', options: opt('settings.effort', ['low', 'medium', 'high', 'xhigh', 'max']) },
       { type: 'switch', key: 'claude.includePage', title: 'settings.claudePage', desc: 'settings.claudePageDesc', when: () => settings.claude.mode === 'api' },
     ],

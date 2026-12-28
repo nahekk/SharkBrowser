@@ -197,6 +197,7 @@ jobs:
         run: |
           node scripts/smoke.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke --wait-widevine
           node scripts/fullscreen.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark --out dist/smoke
+          node scripts/links.mjs dist/mac-arm64/Shark.app/Contents/MacOS/Shark
 
       - name: Smoke test (Windows)
         if: matrix.name == 'windows'
@@ -204,6 +205,7 @@ jobs:
         run: |
           if [ "$SHARK_VMP" = require ]; then python -m castlabs_evs.vmp verify-pkg dist/win-unpacked; fi
           node scripts/smoke.mjs dist/win-unpacked/shark.exe --out dist/smoke --wait-widevine
+          node scripts/links.mjs dist/win-unpacked/shark.exe
 
       # The .deb is tested installed, with the sandbox on; the AppImage as users start it.
       - name: Smoke test (Linux)
@@ -213,6 +215,7 @@ jobs:
           test -x /opt/Shark/shark
           grep -q '^StartupWMClass=shark$' /usr/share/applications/shark.desktop
           xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/smoke.mjs /opt/Shark/shark --out dist/smoke/deb --wait-widevine
+          xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/links.mjs /opt/Shark/shark
           chmod +x dist/*.AppImage
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1600x1000x24' node scripts/smoke.mjs dist/*.AppImage --out dist/smoke/appimage
           rpm -qpi dist/*.rpm | head -20

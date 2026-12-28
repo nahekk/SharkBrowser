@@ -72,6 +72,16 @@ function broadcast(immediate = false) {
   }
 }
 
+/**
+ * A link to a file, opened from another app or in a new tab, leaves that tab with no page in it.
+ * Tell the window, so it doesn't keep an empty tab.
+ */
+function releaseEmptyTab(wc) {
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
+  if (!['', 'about:blank'].includes(wc.mainFrame.url)) return;
+  bus.toHostOf(wc, 'tab:download', { tabId: wc.id });
+}
+
 function attach(ses, kind) {
   ses.on('will-download', (_event, item, wc) => {
     const id = uid();
@@ -103,6 +113,11 @@ function attach(ses, kind) {
       store.save();
     }
     notifyUIs(kind, 'downloads:started', { id, filename: record.filename });
+    // The "where to save" dialog belongs to the tab's window: let it open first.
+    if (settings.get('downloads.askWhereToSave')) {
+      item.once('updated', () => releaseEmptyTab(wc));
+      item.once('done', () => releaseEmptyTab(wc));
+    } else setImmediate(() => releaseEmptyTab(wc));
 
     item.on('updated', (_e, state) => {
       record.state = state === 'interrupted' ? 'interrupted' : 'progressing';

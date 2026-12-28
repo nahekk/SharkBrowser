@@ -13,7 +13,7 @@ const MAX_PAGE_CHARS = 180000;
 const active = new Map(); // requestId -> stream
 
 // Models that support server-side refusal fallbacks.
-const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-5']);
+const FALLBACK_MODELS = new Set(['claude-opus-5-6', 'claude-opus-5-5', 'claude-fable-5-2', 'claude-sonnet-5-6', 'claude-sonnet-5-5']);
 
 function getApiKey() {
   const stored = settings.get('claude.apiKeyEnc');

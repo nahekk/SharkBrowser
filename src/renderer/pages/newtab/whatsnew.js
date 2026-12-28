@@ -4,16 +4,14 @@ import { t } from '/shared/i18n.js';
 import { icon } from '/shared/icons.js';
 import { esc } from '/shared/util.js';
 
-export const VERSION = '0.4.3';
+export const VERSION = '0.4.4';
 
 // icon, strings (key.title and key.text), colour, badge
 const ITEMS = [
-  ['spark', 'whatsnew.claude', '#e07a55'],
-  ['shieldCheck', 'whatsnew.containers', '#2fbf8f'],
-  ['cookie', 'whatsnew.cookies', '#e8a13c'],
-  ['drag', 'whatsnew.drag', '#4c9bff'],
-  ['lock', 'whatsnew.macDrm', '#a678f2', 'macOS'],
+  ['external', 'whatsnew.links', '#4c9bff'],
+  ['download', 'whatsnew.linkDownloads', '#2fbf8f'],
   ['fullscreen', 'whatsnew.macFullscreen', '#ef6f9f', 'macOS'],
+  ['spark', 'whatsnew.models', '#e07a55'],
 ];
 
 let el = null;

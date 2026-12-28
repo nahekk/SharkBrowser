@@ -115,6 +115,8 @@ npm start
 | `npm run fetch-tor` | Downloads the Tor expert bundle into `vendor/tor/` and verifies its SHA-256 |
 | `npm run dist:win` / `dist:mac` / `dist:linux` | Builds installers into `dist/` |
 | `node scripts/smoke.mjs` | Starts the build in `dist/` with a throwaway profile and checks that it works |
+| `node scripts/links.mjs` | Opens links and a download in that build the way other apps do |
+| `node scripts/fullscreen.mjs` | Takes a page in and out of full screen and checks that the tabs come back |
 
 Command-line flags: `shark --private` opens a private window and `shark --tor` opens a Tor window.
 Any URL you pass opens in a new tab. `shark --user-data-dir=<folder>` uses a separate profile, and in

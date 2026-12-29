@@ -2,6 +2,8 @@ import { t, tn } from '/shared/i18n.js';
 import { icon, applyIcons } from '/shared/icons.js';
 import { esc, debounce, hostOf, letterTile } from '/shared/util.js';
 import { api, initPage, revealPage, toast, confirmDialog, formDialog, checklistDialog } from '/shared/page.js';
+import { ImportPanel } from '/shared/import.js';
+import { thumbURL, makeThumbs } from '/shared/wallpaper.js';
 
 let settings;
 let engines = {};
@@ -26,38 +28,62 @@ const raw = (pairs) => pairs.map(([v, label]) => [v, label, true]);
 
 const SECTIONS = [
   {
-    id: 'start', icon: 'zap', title: 'settings.section.start',
+    id: 'start', color: '#ff9500', icon: 'zap', title: 'settings.section.start',
     rows: [
       { type: 'custom', render: renderDefaultBrowser },
-      { type: 'custom', render: renderImport },
       { type: 'select', key: 'startup', title: 'settings.startup', desc: 'settings.startupDesc', options: opt('settings.startup', ['newtab', 'restore', 'home']) },
       { type: 'switch', key: 'confirmClose', title: 'settings.confirmClose', desc: 'settings.confirmCloseDesc' },
       { type: 'switch', key: 'startMaximized', title: 'settings.startMaximized', desc: 'settings.startMaximizedDesc' },
     ],
   },
   {
-    id: 'appearance', icon: 'palette', title: 'settings.section.appearance',
+    id: 'import', color: '#0fa3a3', icon: 'import', title: 'settings.section.import', sub: 'settings.importSub',
+    panel: (el) => { new ImportPanel(el); },
+  },
+  {
+    id: 'appearance', color: '#af52de', gap: true, icon: 'palette', title: 'settings.section.appearance',
     rows: [
       { type: 'seg', key: 'theme', title: 'settings.theme', desc: 'settings.themeDesc', options: [['system', 'settings.theme.system', 'grid'], ['light', 'settings.theme.light', 'sun'], ['dark', 'settings.theme.dark', 'moon']] },
       { type: 'select', key: 'language', title: 'settings.language', desc: 'settings.languageDesc', icon: 'language', options: raw([['en', 'English'], ['pl', 'Polski']]) },
+      { group: 'settings.group.look' },
       { type: 'custom', render: renderAccent },
       { type: 'switch', key: 'appearance.tint', title: 'settings.tint', desc: 'settings.tintDesc' },
       { type: 'custom', render: (el) => renderFontPicker(el, 'appearance.font', ['system', 'outfit', 'grotesk', 'rounded'], 'settings.font', 'settings.fontDesc') },
       { type: 'seg', key: 'appearance.corners', title: 'settings.corners', desc: 'settings.cornersDesc', options: opt('settings.corners', ['sharp', 'standard', 'round']) },
+      { group: 'settings.group.tabs' },
+      { type: 'seg', key: 'appearance.tabLayout', title: 'settings.tabLayout', desc: 'settings.tabLayoutDesc', options: [['horizontal', 'settings.tabLayout.horizontal', 'tabs'], ['vertical', 'settings.tabLayout.vertical', 'sidebar']] },
       { type: 'seg', key: 'appearance.tabStyle', title: 'settings.tabStyle', desc: 'settings.tabStyleDesc', options: [['classic', 'settings.tabStyle.classic', 'tabs'], ['pills', 'settings.tabStyle.pills', 'layout']] },
       { type: 'seg', key: 'appearance.density', title: 'settings.density', desc: 'settings.densityDesc', options: [['comfortable', 'settings.density.comfortable', 'layout'], ['compact', 'settings.density.compact', 'menu']] },
-      { type: 'seg', key: 'appearance.motion', title: 'settings.motion', desc: 'settings.motionDesc', options: [['full', 'settings.motion.full', 'sparkles'], ['reduced', 'settings.motion.reduced', 'minus']] },
-      { type: 'switch', key: 'appearance.startupAnimation', title: 'settings.startupAnimation', desc: 'settings.startupAnimationDesc', when: () => settings.appearance.motion !== 'reduced' },
       { type: 'switch', key: 'appearance.tabHoverCards', title: 'settings.hoverCards', desc: 'settings.hoverCardsDesc' },
       { type: 'switch', key: 'appearance.tabMemory', title: 'settings.tabMemory', desc: 'settings.tabMemoryDesc', when: () => settings.appearance.tabHoverCards },
+      { group: 'settings.group.bars' },
       { type: 'select', key: 'bookmarksBar', title: 'settings.bookmarksBar', options: opt('settings.bookmarksBar', ['always', 'ntp', 'never']) },
       { type: 'switch', key: 'showHomeButton', title: 'settings.showHome', desc: 'settings.showHomeDesc' },
       { type: 'custom', render: renderHomePage, when: () => settings.showHomeButton || settings.startup === 'home' },
       { type: 'custom', render: renderToolbarButtons },
+      { group: 'settings.group.motion' },
+      { type: 'seg', key: 'appearance.motion', title: 'settings.motion', desc: 'settings.motionDesc', options: [['full', 'settings.motion.full', 'sparkles'], ['reduced', 'settings.motion.reduced', 'minus']] },
+      { type: 'switch', key: 'appearance.startupAnimation', title: 'settings.startupAnimation', desc: 'settings.startupAnimationDesc', when: () => settings.appearance.motion !== 'reduced' },
     ],
   },
   {
-    id: 'search', icon: 'search', title: 'settings.section.search',
+    id: 'newtab', color: '#5e5ce6', icon: 'grid', title: 'settings.section.newtab',
+    rows: [
+      { type: 'custom', render: renderNtpBackground },
+      { type: 'custom', render: renderWallpapers },
+      { group: 'settings.group.tiles' },
+      { type: 'custom', render: (el) => renderFontPicker(el, 'newTab.font', ['outfit', 'grotesk', 'rounded', 'system'], 'ntp.tileFont', 'settings.tileFontDesc') },
+      { type: 'seg', key: 'newTab.tileSize', title: 'ntp.tileSize', options: opt('ntp.size', ['small', 'medium', 'large']) },
+      { group: 'ntp.show' },
+      { type: 'switch', key: 'newTab.showStats', title: 'ntp.showStats' },
+      { type: 'switch', key: 'newTab.showPinned', title: 'ntp.showPinned' },
+      { type: 'switch', key: 'newTab.showTopSites', title: 'ntp.showTopSites' },
+      { type: 'switch', key: 'newTab.showClock', title: 'ntp.showClock' },
+      { type: 'switch', key: 'newTab.showGreeting', title: 'ntp.showGreeting' },
+    ],
+  },
+  {
+    id: 'search', color: '#0a84ff', icon: 'search', title: 'settings.section.search',
     rows: [
       { type: 'custom', render: renderEngineSelect },
       { type: 'switch', key: 'search.suggestions', title: 'settings.suggestions', desc: 'settings.suggestionsDesc' },
@@ -66,13 +92,13 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'extensions', icon: 'puzzle', title: 'settings.section.extensions',
+    id: 'extensions', color: '#00a7c4', icon: 'puzzle', title: 'settings.section.extensions',
     rows: [
       { type: 'custom', render: renderExtensionsRow },
     ],
   },
   {
-    id: 'shields', icon: 'shield', title: 'settings.section.shields', sub: 'settings.shieldsSub',
+    id: 'shields', color: '#28b557', gap: true, icon: 'shield', title: 'settings.section.shields', sub: 'settings.shieldsSub',
     rows: [
       { type: 'seg', key: 'shields.adblock', title: 'settings.adblock', desc: 'settings.adblockDesc', options: opt('settings.adblock', ['aggressive', 'standard', 'off']) },
       { type: 'switch', key: 'shields.httpsOnly', title: 'settings.httpsOnly', desc: 'settings.httpsOnlyDesc' },
@@ -84,16 +110,7 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'passwords', icon: 'key', title: 'settings.section.passwords', sub: 'settings.passwordsSub',
-    rows: [
-      { type: 'custom', render: renderPasswordsRow },
-      { type: 'switch', key: 'passwords.offerSave', title: 'settings.offerSave', desc: 'settings.offerSaveDesc' },
-      { type: 'switch', key: 'passwords.autofill', title: 'settings.autofillPasswords', desc: 'settings.autofillPasswordsDesc' },
-      { type: 'switch', key: 'passwords.addresses', title: 'settings.autofillAddresses', desc: 'settings.autofillAddressesDesc' },
-    ],
-  },
-  {
-    id: 'privacy', icon: 'lock', title: 'settings.section.privacy',
+    id: 'privacy', color: '#6b7689', icon: 'lock', title: 'settings.section.privacy',
     rows: [
       { type: 'custom', render: renderClearData },
       { type: 'switch', key: 'privacy.clearOnExit', title: 'settings.clearOnExit', desc: 'settings.clearOnExitDesc' },
@@ -103,7 +120,16 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'permissions', icon: 'sliders', title: 'settings.section.permissions', sub: 'settings.permissionsSub',
+    id: 'passwords', color: '#e0a100', icon: 'key', title: 'settings.section.passwords', sub: 'settings.passwordsSub',
+    rows: [
+      { type: 'custom', render: renderPasswordsRow },
+      { type: 'switch', key: 'passwords.offerSave', title: 'settings.offerSave', desc: 'settings.offerSaveDesc' },
+      { type: 'switch', key: 'passwords.autofill', title: 'settings.autofillPasswords', desc: 'settings.autofillPasswordsDesc' },
+      { type: 'switch', key: 'passwords.addresses', title: 'settings.autofillAddresses', desc: 'settings.autofillAddressesDesc' },
+    ],
+  },
+  {
+    id: 'permissions', color: '#f0476f', icon: 'sliders', title: 'settings.section.permissions', sub: 'settings.permissionsSub',
     rows: [
       ...[['camera', 'camera'], ['microphone', 'mic'], ['geolocation', 'location'], ['notifications', 'bell']].map(([p, ic]) => ({
         type: 'select', key: `permissions.${p}`, title: `permission.${p}`, icon: ic, options: opt('settings.perm', ['ask', 'allow', 'block']),
@@ -112,27 +138,14 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'tor', icon: 'onion', title: 'settings.section.tor', sub: 'settings.torSub',
+    id: 'tor', color: '#7d4cdb', icon: 'onion', title: 'settings.section.tor', sub: 'settings.torSub',
     rows: [
       { type: 'custom', render: renderTorStatus },
       { type: 'custom', render: renderTorPath },
     ],
   },
   {
-    id: 'newtab', icon: 'grid', title: 'settings.section.newtab',
-    rows: [
-      { type: 'custom', render: renderNtpBackground },
-      { type: 'custom', render: (el) => renderFontPicker(el, 'newTab.font', ['outfit', 'grotesk', 'rounded', 'system'], 'ntp.tileFont', 'settings.tileFontDesc') },
-      { type: 'seg', key: 'newTab.tileSize', title: 'ntp.tileSize', options: opt('ntp.size', ['small', 'medium', 'large']) },
-      { type: 'switch', key: 'newTab.showStats', title: 'ntp.showStats' },
-      { type: 'switch', key: 'newTab.showPinned', title: 'ntp.showPinned' },
-      { type: 'switch', key: 'newTab.showTopSites', title: 'ntp.showTopSites' },
-      { type: 'switch', key: 'newTab.showClock', title: 'ntp.showClock' },
-      { type: 'switch', key: 'newTab.showGreeting', title: 'ntp.showGreeting' },
-    ],
-  },
-  {
-    id: 'claude', icon: 'sparkles', title: 'settings.section.claude', sub: 'settings.claudeSub',
+    id: 'claude', color: '#d97757', gap: true, icon: 'sparkles', title: 'settings.section.claude', sub: 'settings.claudeSub',
     rows: [
       { type: 'switch', key: 'claude.enabled', title: 'settings.claudeEnabled', desc: 'settings.claudeEnabledDesc' },
       { type: 'seg', key: 'claude.mode', title: 'settings.claudeMode', desc: 'settings.claudeModeDesc', options: [['account', 'claude.mode.account', 'user'], ['api', 'claude.mode.api', 'key']] },
@@ -143,14 +156,14 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'downloads', icon: 'download', title: 'settings.section.downloads',
+    id: 'downloads', color: '#1f9d8f', icon: 'download', title: 'settings.section.downloads',
     rows: [
       { type: 'custom', render: renderDownloadDir },
       { type: 'switch', key: 'downloads.askWhereToSave', title: 'settings.askWhere', desc: 'settings.askWhereDesc' },
     ],
   },
   {
-    id: 'system', icon: 'power', title: 'settings.section.system',
+    id: 'system', color: '#78828f', icon: 'power', title: 'settings.section.system',
     rows: [
       { type: 'switch', key: 'performance.memorySaver', title: 'settings.memorySaver', desc: 'settings.memorySaverDesc' },
       { type: 'select', key: 'performance.memorySaverMinutes', numeric: true, title: 'settings.memorySaverAfter', when: () => settings.performance.memorySaver, options: () => raw([5, 15, 30, 60, 120, 240].map((n) => [n, t('unit.minutes', { n })])) },
@@ -158,7 +171,7 @@ const SECTIONS = [
     ],
   },
   {
-    id: 'about', icon: 'info', title: 'settings.section.about',
+    id: 'about', color: '#2b6cff', icon: 'info', title: 'settings.section.about',
     rows: [
       { type: 'custom', render: renderAbout, bare: true },
       { type: 'switch', key: 'updates.auto', title: 'settings.autoUpdate', desc: 'settings.autoUpdateDesc' },
@@ -234,6 +247,8 @@ function buildRow(row) {
   return { el, update: update || (() => {}) };
 }
 
+const tile = (section) => `<span class="nav-tile" style="--c:${section.color}">${icon(section.icon)}</span>`;
+
 function buildSections() {
   const host = $('sections');
   const nav = $('side-sections');
@@ -241,9 +256,28 @@ function buildSections() {
     const sec = document.createElement('section');
     sec.className = 'section';
     sec.id = section.id;
-    sec.innerHTML = `<h2 class="section-title">${icon(section.icon)}<span>${esc(t(section.title))}</span></h2>${section.sub ? `<p class="section-sub">${esc(t(section.sub))}</p>` : ''}<div class="card"></div>`;
-    const card = sec.querySelector('.card');
-    for (const row of section.rows) {
+    sec.hidden = true;
+    sec.innerHTML = `<header class="section-head">${tile(section)}<div><h2 class="section-title">${esc(t(section.title))}</h2>${section.sub ? `<p>${esc(t(section.sub))}</p>` : ''}</div></header>`;
+    const addCard = () => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      sec.append(card);
+      return card;
+    };
+    let card = addCard();
+    if (section.panel) {
+      card.classList.add('plain');
+      section.built = false; // made when it is opened: it looks for other browsers
+    }
+    for (const row of section.rows || []) {
+      if (row.group) {
+        const label = document.createElement('h3');
+        label.className = 'group-label';
+        label.textContent = t(row.group);
+        sec.append(label);
+        card = addCard();
+        continue;
+      }
       const { el, update } = buildRow(row);
       card.append(el);
       updaters.push(() => {
@@ -252,8 +286,27 @@ function buildSections() {
       });
     }
     host.append(sec);
-    nav.insertAdjacentHTML('beforeend', `<a class="nav-item" href="#${section.id}" data-sec="${section.id}">${icon(section.icon)}<span>${esc(t(section.title))}</span></a>`);
+    nav.insertAdjacentHTML('beforeend', `<a class="nav-item${section.gap ? ' gap' : ''}" href="#${section.id}" data-sec="${section.id}">${tile(section)}<span>${esc(t(section.title))}</span></a>`);
   }
+}
+
+/* One section is shown at a time; the search box shows matching rows of all of them. */
+let current = '';
+
+function openSection(id, { keepScroll = false } = {}) {
+  const section = SECTIONS.find((s) => s.id === id) || SECTIONS[0];
+  current = section.id;
+  for (const sec of document.querySelectorAll('#sections .section')) sec.hidden = sec.id !== section.id;
+  for (const a of document.querySelectorAll('[data-sec]')) {
+    a.classList.toggle('active', a.dataset.sec === section.id);
+    if (a.dataset.sec === section.id) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  if (section.panel && !section.built) {
+    section.built = true;
+    section.panel($(section.id).querySelector('.card'));
+  }
+  if (!keepScroll) scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function refresh() {
@@ -321,47 +374,62 @@ function renderFontPicker(el, key, fonts, title, desc) {
   };
 }
 
-const NTP_BACKGROUNDS = ['ocean', 'aurora', 'sunset', 'forest', 'midnight', 'plain', 'custom'];
+const NTP_BACKGROUNDS = ['ocean', 'aurora', 'sunset', 'forest', 'midnight', 'plain'];
 
-/** New tab background: preset swatches, plus your own image. */
+/** New tab background: the ones that come with Shark. */
 function renderNtpBackground(el) {
   el.classList.add('column');
   el.innerHTML = `
-    <div class="row-head"><div class="row-text"><div class="row-title">${esc(t('ntp.background'))}</div><div class="row-desc">${esc(t('settings.ntpBackgroundDesc'))}</div></div>
-      <button type="button" class="btn small" data-act="pick">${icon('image', 'icon icon-s')}<span>${esc(t('settings.ntpPickImage'))}</span></button>
-      <button type="button" class="btn small ghost danger" data-act="clear" hidden>${esc(t('settings.ntpRemoveImage'))}</button></div>
+    <div class="row-text"><div class="row-title">${esc(t('ntp.background'))}</div><div class="row-desc">${esc(t('settings.ntpBackgroundDesc'))}</div></div>
     <div class="bg-swatches" role="radiogroup">${NTP_BACKGROUNDS.map((b) => `<button type="button" class="bg-sw" role="radio" data-bg="${b}"><span>${esc(t(`ntp.bg.${b}`))}</span></button>`).join('')}</div>`;
-  const customSw = el.querySelector('[data-bg="custom"]');
-  let version = -1;
-  let url = null;
-  const loadImage = async () => {
-    if (version === settings.newTab.backgroundVersion) return;
-    version = settings.newTab.backgroundVersion;
-    const bytes = await api.invoke('ntp:background').catch(() => null);
-    if (url) URL.revokeObjectURL(url);
-    url = bytes ? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) : null;
-    customSw.style.backgroundImage = url ? `url("${url}")` : '';
-    customSw.classList.toggle('has-image', Boolean(url));
-    el.querySelector('[data-act="clear"]').hidden = !url;
-  };
-  const pick = () => api.invoke('ntp:chooseBackground').catch(() => toast(t('settings.ntpImageError')));
   el.addEventListener('click', (e) => {
-    const act = e.target.closest('[data-act]')?.dataset.act;
-    if (act === 'pick') pick();
-    if (act === 'clear') api.invoke('ntp:clearBackground');
     const b = e.target.closest('[data-bg]');
-    if (!b) return;
-    if (b === customSw && !customSw.classList.contains('has-image')) pick();
-    else set('newTab.background', b.dataset.bg);
+    if (b) set('newTab.background', b.dataset.bg);
   });
   return () => {
-    loadImage();
     for (const b of el.querySelectorAll('[data-bg]')) {
       const on = b.dataset.bg === settings.newTab.background;
       b.classList.toggle('on', on);
       b.setAttribute('aria-checked', String(on));
     }
   };
+}
+
+/** New tab background: the user's own images. They are placed and adjusted on the new tab page itself. */
+function renderWallpapers(el) {
+  el.classList.add('column');
+  let state = { items: [], current: '', rotate: 'off' };
+  const draw = () => {
+    const using = settings.newTab.background === 'custom' && state.rotate === 'off';
+    el.innerHTML = `
+      <div class="row-head"><div class="row-text"><div class="row-title">${esc(t('ntp.wp.title'))}</div><div class="row-desc">${esc(t('settings.wallpapersDesc'))}</div></div>
+        ${state.items.length > 1 ? `<label class="row-desc">${esc(t('ntp.wp.rotate'))} <select class="input">${['off', 'newtab', 'hour', 'day'].map((r) => `<option value="${r}"${r === state.rotate ? ' selected' : ''}>${esc(t(`ntp.wp.rotate.${r}`))}</option>`).join('')}</select></label>` : ''}</div>
+      <div class="wp-grid">${state.items.map((w) => `
+        <div class="wp-card${using && w.id === state.current ? ' on' : ''}" data-id="${esc(w.id)}"><button type="button" data-act="select" title="${esc(w.name || t('ntp.bg.custom'))}" style="background-image:url('${thumbURL(w)}')"></button>
+          <span><a href="shark://newtab/#wallpaper=${esc(w.id)}" title="${esc(t('ntp.wp.adjust'))}">${icon('sliders')}</a><button type="button" data-act="remove" title="${esc(t('common.remove'))}">${icon('trash')}</button></span></div>`).join('')}
+        <button type="button" class="wp-card add" data-act="add">${icon('plus')}${esc(t('ntp.wp.add'))}</button></div>`;
+  };
+  const show = (next) => {
+    const grew = next.items.length > state.items.length;
+    state = next;
+    draw();
+    if (grew) makeThumbs(api, state.items);
+  };
+  el.addEventListener('click', async (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const id = e.target.closest('[data-id]')?.dataset.id;
+    if (act === 'select') api.invoke('ntp:selectWallpaper', id);
+    if (act === 'remove') api.invoke('ntp:removeWallpaper', id);
+    if (act === 'add') {
+      const res = await api.invoke('ntp:addWallpapers').catch(() => ({ failed: 1 }));
+      if (res?.full) toast(t('ntp.wp.full', { n: state.max }));
+      else if (res?.failed) toast(t('ntp.wp.failed'));
+    }
+  });
+  el.addEventListener('change', (e) => api.invoke('ntp:rotateWallpapers', e.target.value));
+  api.on('wallpapers:changed', show);
+  api.invoke('ntp:wallpapers').then(show).catch(() => {});
+  return draw;
 }
 
 function renderToolbarButtons(el) {
@@ -506,29 +574,6 @@ function renderDefaultBrowser(el) {
     draw();
   });
   draw();
-}
-
-function renderImport(el) {
-  el.innerHTML = rowShell({ icon: 'import', title: 'settings.import', desc: 'settings.importDesc' }, `<button class="btn">${esc(t('settings.importBtn'))}</button>`);
-  el.querySelector('button').addEventListener('click', () => importFlow());
-}
-
-export async function importFlow() {
-  const sources = await api.invoke('bookmarks:importSources').catch(() => []);
-  const names = { brave: 'Brave', chrome: 'Google Chrome', edge: 'Microsoft Edge', vivaldi: 'Vivaldi', opera: 'Opera' };
-  const options = [...sources.map((s) => [s, names[s] || s]), ['html', t('settings.importHtml')]];
-  const result = await formDialog({
-    title: t('settings.import'),
-    text: esc(t('settings.importDialog')),
-    fields: [{ name: 'source', label: t('settings.importFrom'), type: 'select', options, value: options[0][0] }],
-    submit: t('settings.importBtn'),
-  });
-  if (!result) return;
-  const added = result.source === 'html'
-    ? await api.invoke('bookmarks:importFile')
-    : await api.invoke('bookmarks:importBrowser', result.source);
-  if (added === null || added === undefined) return;
-  toast(t('settings.imported', { n: added }));
 }
 
 function renderHomePage(el) {
@@ -800,54 +845,65 @@ function renderSideFoot(info) {
 
 function setupFilter() {
   const input = $('filter');
-  input.addEventListener('input', debounce(() => {
+  const apply = () => {
     const q = input.value.trim().toLowerCase();
+    document.body.classList.toggle('filtering', Boolean(q));
+    if (!q) {
+      for (const el of document.querySelectorAll('.filtered-out')) el.classList.remove('filtered-out');
+      $('no-results').hidden = true;
+      openSection(current, { keepScroll: true });
+      return;
+    }
     let any = false;
     for (const sec of document.querySelectorAll('#sections .section')) {
+      const section = SECTIONS.find((s) => s.id === sec.id);
       const titleHit = sec.querySelector('.section-title').textContent.toLowerCase().includes(q);
       let visible = 0;
-      for (const row of sec.querySelectorAll('.card > .row')) {
-        const hit = !q || titleHit || row.textContent.toLowerCase().includes(q);
-        row.classList.toggle('filtered-out', !hit);
-        if (hit && !row.hidden) visible++;
+      for (const card of sec.querySelectorAll('.card')) {
+        let hits = 0;
+        for (const row of card.querySelectorAll(':scope > .row')) {
+          const hit = titleHit || row.textContent.toLowerCase().includes(q);
+          row.classList.toggle('filtered-out', !hit);
+          if (hit && !row.hidden) hits++;
+        }
+        if (section.panel && (titleHit || t(section.sub).toLowerCase().includes(q))) hits = 1;
+        card.classList.toggle('filtered-out', !hits);
+        const label = card.previousElementSibling;
+        if (label?.classList.contains('group-label')) label.classList.toggle('filtered-out', !hits);
+        visible += hits;
       }
-      sec.hidden = visible === 0;
+      if (visible && section.panel && !section.built) {
+        section.built = true;
+        section.panel(sec.querySelector('.card'));
+      }
+      sec.hidden = !visible;
       if (visible) any = true;
     }
     $('no-results').hidden = any;
-  }, 80));
+  };
+  input.addEventListener('input', debounce(apply, 80));
+  return () => {
+    if (!input.value) return;
+    input.value = '';
+    apply();
+  };
 }
 
-function setupScrollSpy() {
-  const links = new Map([...document.querySelectorAll('[data-sec]')].map((a) => [a.dataset.sec, a]));
-  // The current section is the last one whose top has reached the upper part of the view.
-  let frame = 0;
-  let holdUntil = 0; // after a click on a link, keep that link lit while the page scrolls to it
-  const mark = (id) => { for (const [key, a] of links) a.classList.toggle('active', key === id); };
-  const update = () => {
-    frame = 0;
-    if (Date.now() < holdUntil) return;
-    const line = Math.min(160, innerHeight * 0.3);
-    let current = null;
-    for (const sec of document.querySelectorAll('#sections .section')) {
-      if (sec.hidden) continue;
-      if (!current || sec.getBoundingClientRect().top <= line) current = sec;
-    }
-    if (current) mark(current.id);
-  };
-  document.addEventListener('scroll', () => { if (!frame) frame = requestAnimationFrame(update); }, { capture: true, passive: true });
-  update();
+function setupNavigation(clearFilter) {
+  const go = () => openSection(location.hash.slice(1));
+  addEventListener('hashchange', go);
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href^="#"]');
     if (!a) return;
     e.preventDefault();
-    if (links.has(a.getAttribute('href').slice(1))) {
-      mark(a.getAttribute('href').slice(1));
-      holdUntil = Date.now() + 900;
+    clearFilter();
+    if (a.hash === location.hash) go();
+    else {
+      history.replaceState(null, '', a.hash);
+      go();
     }
-    document.getElementById(a.getAttribute('href').slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    history.replaceState(null, '', a.getAttribute('href'));
   });
+  go();
 }
 
 async function init() {
@@ -856,8 +912,7 @@ async function init() {
   buildSections();
   applyIcons();
   refresh();
-  setupFilter();
-  setupScrollSpy();
+  setupNavigation(setupFilter());
   api.on('settings:changed', (next) => {
     settings = next;
     refresh();
@@ -867,9 +922,6 @@ async function init() {
     refresh();
   });
   revealPage();
-  if (location.hash) {
-    requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView({ block: 'start' }));
-  }
 }
 
 init().catch((err) => {

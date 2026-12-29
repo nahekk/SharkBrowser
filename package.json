@@ -1,7 +1,7 @@
 {
   "name": "sharkbrowser",
   "productName": "Shark",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Shark Browser: a fast, private and beautiful Chromium-based browser.",
   "main": "src/main/main.js",
   "author": "nahekk",
@@ -32,6 +32,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.21.0",
     "@ghostery/adblocker-electron": "^2.20.3",
+    "@mozilla/readability": "^0.6.0",
     "cross-fetch": "^4.1.0",
     "electron-chrome-extensions": "^4.10.0",
     "electron-chrome-web-store": "^0.13.0",

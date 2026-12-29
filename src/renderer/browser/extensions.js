@@ -162,6 +162,10 @@ export class ExtensionsUI {
   }
 
   openMenu() {
+    if (ctx.tabs.space !== 'default') {
+      ctx.ui.toast(t('spaces.extensions'), 'puzzle');
+      return;
+    }
     const el = ctx.ui.openPopup('ext-menu', this.btn, '', { width: 320 });
     if (!el) return;
     el.classList.add('opening');

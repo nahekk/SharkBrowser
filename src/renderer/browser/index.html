@@ -5,6 +5,7 @@
   <title>Shark</title>
   <link rel="stylesheet" href="/shared/base.css">
   <link rel="stylesheet" href="browser.css">
+  <link rel="stylesheet" href="layouts.css">
   <script type="module" src="main.js"></script>
 </head>
 <body>
@@ -13,6 +14,7 @@
     <div id="chrome-top">
       <header id="titlebar">
         <div id="window-badge" hidden></div>
+        <button id="btn-space" hidden></button>
         <div id="tabstrip-wrap">
           <div id="tabstrip" role="tablist"></div>
           <button id="btn-newtab" class="icon-btn" data-icon="plus" data-i18n-title="tooltip.newTab"></button>
@@ -34,6 +36,7 @@
             <div id="omni-display" aria-hidden="true"></div>
           </div>
           <button id="omni-zoom" class="omni-chip" hidden></button>
+          <button id="omni-reader" class="icon-btn small" data-icon="book" data-i18n-title="reader.open" hidden></button>
           <button id="omni-key" class="icon-btn small" data-icon="key" data-i18n-title="tooltip.passwords" hidden></button>
           <button id="omni-star" class="icon-btn small" data-icon="star" data-i18n-title="tooltip.bookmark"></button>
         </div>
@@ -54,10 +57,26 @@
       <div id="bookmarks-bar" hidden></div>
     </div>
 
+    <div id="reveal-side"></div>
     <div id="workspace">
+      <!-- Vertical tabs: UI.applyLayout moves the strip and its buttons in here -->
+      <aside id="side" hidden>
+        <div id="side-head"><button id="btn-side" class="icon-btn small" data-icon="sidebar" data-i18n-title="side.collapse"></button></div>
+        <div id="side-tabs"></div>
+        <div id="side-spaces" role="tablist"></div>
+      </aside>
+      <div id="side-resizer" hidden></div>
       <main id="content">
         <div id="progress"><div class="bar"></div></div>
         <div id="webviews"></div>
+        <div id="pane-ring" aria-hidden="true"></div>
+        <div id="split-divider">
+          <div class="sd-tools">
+            <button class="icon-btn small" data-act="swap" data-icon="swap" data-i18n-title="split.swap"></button>
+            <button class="icon-btn small" data-act="even" data-icon="columns" data-i18n-title="split.even"></button>
+            <button class="icon-btn small" data-act="close" data-icon="close" data-i18n-title="split.close"></button>
+          </div>
+        </div>
         <div id="page-overlay" hidden></div>
         <div id="tor-banner" hidden></div>
         <div id="permission-bar" hidden></div>

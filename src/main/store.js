@@ -38,6 +38,7 @@ class JsonStore {
         try { fs.renameSync(this.file, `${this.file}.corrupt-${Date.now()}`); } catch { /* ignore */ }
       }
     }
+    this.isNew = loaded === undefined; // no file yet: the first start
     if (loaded === undefined) this.data = fresh;
     else this.data = mergeDefaults ? deepMerge(fresh, loaded) : loaded;
     stores.add(this);

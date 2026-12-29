@@ -46,6 +46,12 @@ function frecency(h) {
   return h.count * recencyWeight(h.last);
 }
 
+function trimHosts(hosts) {
+  if (Object.keys(hosts).length <= MAX_HOSTS) return;
+  const sorted = Object.entries(hosts).sort((a, b) => frecency(a[1]) - frecency(b[1]));
+  for (const [k] of sorted.slice(0, sorted.length - MAX_HOSTS)) delete hosts[k];
+}
+
 const history = {
   addVisit(url, title) {
     if (!isWebURL(url)) return;
@@ -68,10 +74,7 @@ const history = {
     h.count += 1;
     h.last = now;
     if (title && (u.pathname === '/' || !h.title)) h.title = title;
-    if (Object.keys(hosts).length > MAX_HOSTS) {
-      const sorted = Object.entries(hosts).sort((a, b) => frecency(a[1]) - frecency(b[1]));
-      for (const [k] of sorted.slice(0, sorted.length - MAX_HOSTS)) delete hosts[k];
-    }
+    trimHosts(hosts);
     historyStore.save();
   },
 
@@ -89,6 +92,34 @@ const history = {
     const h = u && historyStore.data.hosts[u.host];
     if (h && (u.pathname === '/' || !h.title)) h.title = title;
     historyStore.save();
+  },
+
+  /** Adds visits from another browser ({url, title, time}). Importing the same ones again changes nothing. */
+  importMany(visits) {
+    const { entries, hosts } = historyStore.data;
+    const known = new Set(entries.map((e) => `${e.time}|${e.url}`));
+    const now = Date.now();
+    let added = 0;
+    for (const v of visits) {
+      const time = Math.round(Number(v?.time));
+      if (!isWebURL(v?.url) || v.url.length > 4096 || !(time > 0 && time <= now) || known.has(`${time}|${v.url}`)) continue;
+      const u = safeURL(v.url);
+      if (!u) continue;
+      known.add(`${time}|${v.url}`);
+      const title = cleanText(v.title);
+      entries.push({ id: uid(), url: v.url, title, time });
+      const h = hosts[u.host] || (hosts[u.host] = { count: 0, last: 0, title: '', url: `${u.origin}/` });
+      h.count += 1;
+      h.last = Math.max(h.last, time);
+      if (title && !h.title) h.title = title;
+      added++;
+    }
+    if (!added) return 0;
+    entries.sort((a, b) => a.time - b.time);
+    if (entries.length > MAX_HISTORY) entries.splice(0, entries.length - MAX_HISTORY);
+    trimHosts(hosts);
+    historyStore.save();
+    return added;
   },
 
   search({ query = '', before = Infinity, limit = 200 } = {}) {

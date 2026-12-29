@@ -7,7 +7,7 @@ import { esc, hostOf, letterTile } from '/shared/util.js';
 
 const $ = (id) => document.getElementById(id);
 
-function score(text, query) {
+export function score(text, query) {
   const hay = text.toLowerCase();
   if (!query) return 1;
   let total = 0;
@@ -19,7 +19,7 @@ function score(text, query) {
   return total;
 }
 
-function highlight(text, query) {
+export function highlight(text, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return esc(text);
   const lower = text.toLowerCase();
@@ -62,7 +62,7 @@ export class Tools {
     const render = () => {
       const q = input.value.trim();
       const order = new Map(ctx.tabs.mru.slice().reverse().map((tab, i) => [tab, i]));
-      const open = ctx.tabs.tabs
+      const open = ctx.tabs.allTabs()
         .map((tab) => ({ tab, s: score(`${tab.displayTitle()} ${tab.url}`, q) }))
         .filter((x) => x.s > 0)
         .sort((a, b) => (q ? b.s - a.s : 0) || (order.get(a.tab) ?? 1e9) - (order.get(b.tab) ?? 1e9));
@@ -75,11 +75,12 @@ export class Tools {
       const row = (item, i) => {
         if (item.type === 'tab') {
           const tab = item.tab;
-          const g = tab.group ? ctx.tabs.groups.get(tab.group) : null;
+          const g = tab.group ? ctx.tabs.groups.get(tab.group) : null; // undefined for tabs of other spaces
+          const space = tab.space !== ctx.tabs.space ? ctx.spaces.find((s) => s.id === tab.space) : null;
           const fav = tab.favicon ? `<img src="${esc(tab.favicon)}" alt="">` : letterTile(hostOf(tab.url) || tab.displayTitle());
           return `<div class="ts-row${i === this.searchSel ? ' sel' : ''}${tab === ctx.tabs.active ? ' current' : ''}" data-i="${i}" style="--i:${Math.min(i, 12)}">
             <span class="ts-fav">${fav}</span>
-            <span class="ts-text"><span class="ts-title">${highlight(tab.displayTitle(), q)}</span><span class="ts-url">${g ? `<span class="ts-group" data-color="${g.color}">${esc(ctx.tabs.groupLabel(g))}</span>` : ''}<span class="ts-host">${highlight(isNewTab(tab.url) ? t('tab.newTab') : hostOf(tab.url) || tab.url, q)}</span></span></span>
+            <span class="ts-text"><span class="ts-title">${highlight(tab.displayTitle(), q)}</span><span class="ts-url">${g ? `<span class="ts-group" data-color="${g.color}">${esc(ctx.tabs.groupLabel(g))}</span>` : ''}${space ? `<span class="ts-group" data-color="${space.color}">${esc(space.name || t('spaces.default'))}</span>` : ''}<span class="ts-host">${highlight(isNewTab(tab.url) ? t('tab.newTab') : hostOf(tab.url) || tab.url, q)}</span></span></span>
             ${tab.audible && !tab.muted ? `<span class="ts-audio">${icon('volume', 'icon icon-s')}</span>` : ''}
             <button class="icon-btn small ts-close" data-close="${i}" title="${esc(t('tabmenu.close'))}">${icon('close')}</button>
           </div>`;

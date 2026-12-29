@@ -139,6 +139,11 @@ function describe(dir, manifest, id, enabled) {
   };
 }
 
+/** Name and icon of an extension folder in another browser's profile (see importer.js). */
+function describeFolder(dir, manifest) {
+  return { name: localized(dir, manifest, manifest.name), icon: iconDataURL(dir, manifest), };
+}
+
 /** Every installed extension, enabled or not, sorted by name. */
 function list() {
   const out = [];
@@ -301,7 +306,7 @@ function openTabIn(win, url, active) {
       resolve(wc);
     });
     attachWaiters.set(host.id, list);
-    host.send('tab:open', { url, background: !active });
+    host.send('tab:open', { url, background: !active, space: 'default' }); // extensions run in the default space
   });
 }
 
@@ -517,6 +522,22 @@ async function remove(id) {
   changed();
 }
 
+/** Installs an extension the user had in another browser. Nothing happens when it is here already. */
+async function installFromStore(id, { pinned = false } = {}) {
+  if (!ready) throw new Error('NOT_READY');
+  if (!installedPath(id)) {
+    const { installExtension } = require('electron-chrome-web-store');
+    const ext = await installExtension(id, { session: ses, extensionsPath: extensionsPath(), loadExtensionOptions: { allowFileAccess: false } });
+    if (ext?.manifest.manifest_version === 3 && ext.manifest.background?.service_worker) {
+      await ses.serviceWorkers.startWorkerForScope(`chrome-extension://${id}`).catch(() => {});
+    }
+  }
+  store.data.disabled = store.data.disabled.filter((x) => x !== id);
+  if (pinned && !store.data.pinned.includes(id)) store.data.pinned.push(id);
+  store.save();
+  changed();
+}
+
 async function checkUpdates() {
   const { updateExtensions } = require('electron-chrome-web-store');
   await updateExtensions(ses);
@@ -555,6 +576,8 @@ function contextMenu(sender, id) {
 module.exports = {
   init,
   list,
+  describeFolder,
+  installFromStore,
   actionState,
   activate,
   setPinned,

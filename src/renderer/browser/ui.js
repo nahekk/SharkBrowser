@@ -34,6 +34,8 @@ export class UI {
     this.bindFind();
     this.bindGlobal();
     this.bindBookmarksBar();
+    this.bindSide();
+    this.bindSplit();
     this.applyAppearance();
     this.renderWindowBadge();
     this.renderBookmarksBar();
@@ -121,6 +123,8 @@ export class UI {
     ctx.autofill?.onActivated(tab);
     this.renderBookmarksBar();
     ctx.claude?.updateContext();
+    ctx.reader?.update(tab);
+    if (ctx.tabs.keepFocus) return; // a click in the other half of a split view: the focus is where it belongs
     if (isNewTab(tab.url) && !tab.typed) ctx.omnibox.focus();
     else if (tab.typed) ctx.omnibox.input.focus();
     else setTimeout(() => tab.webview?.focus(), 0);
@@ -145,6 +149,7 @@ export class UI {
       if (ctx.settings.bookmarksBar === 'ntp') this.renderBookmarksBar();
       ctx.claude?.updateContext();
     }
+    if (what === 'url' || what === 'loading' || what === 'all') ctx.reader?.update(tab);
     document.title = `${tab.displayTitle()} - Shark`;
   }
 
@@ -326,10 +331,14 @@ export class UI {
     let left = align === 'right' ? rect.right - w : rect.left;
     left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
     el.style.left = `${left}px`;
-    el.style.top = `${rect.bottom + 6}px`;
-    el.style.maxHeight = `${window.innerHeight - rect.bottom - 18}px`;
+    // Anchors low in the sidebar (vertical tabs): open upwards when there is more room above.
+    const below = window.innerHeight - rect.bottom - 18;
+    const up = below < Math.min(el.offsetHeight, 420) && rect.top > below;
+    if (up) el.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+    else el.style.top = `${rect.bottom + 6}px`;
+    el.style.maxHeight = `${up ? rect.top - 18 : below}px`;
     el.style.overflowY = 'auto';
-    el.style.transformOrigin = align === 'right' ? 'top right' : 'top left';
+    el.style.transformOrigin = `${up ? 'bottom' : 'top'} ${align === 'right' ? 'right' : 'left'}`;
     el.classList.add('opening'); // lets the items cascade in (browser.css)
     setTimeout(() => el.classList.remove('opening'), 600);
     this.popup = el;
@@ -383,6 +392,9 @@ export class UI {
       ${ctx.kind !== 'tor' && ctx.settings.claude.enabled ? item('claude', 'spark', t('menu.askClaude'), `${MOD}${isMac ? '⇧L' : 'Shift+L'}`) : ''}
       ${item('find', 'search', t('menu.find'), `${MOD}F`)}
       ${item('tabSearch', 'tabs', t('menu.tabSearch'), `${MOD}${isMac ? '⇧A' : 'Shift+A'}`)}
+      ${item('palette', 'command', t('menu.palette'), `${MOD}${isMac ? '⇧P' : 'Shift+P'}`)}
+      ${item('split', 'columns', t(ctx.tabs.active?.pair ? 'split.close' : 'split.open'), `${MOD}${isMac ? '⇧X' : 'Shift+X'}`)}
+      ${ctx.kind === 'normal' ? item('spaces', 'layers', t('menu.spaces')) : ''}
       ${item('print', 'print', t('menu.print'), `${MOD}P`)}
       <div class="menu-tools">
         <button class="menu-tool" data-act="screenshot" title="${esc(`${t('menu.screenshot')} (${MOD}${isMac ? '⇧S' : 'Shift+S'})`)}">${icon('screenshot')}<span>${esc(t('menu.screenshotShort'))}</span></button>
@@ -433,6 +445,9 @@ export class UI {
       case 'devtools': this.toggleDevtools(); break;
       case 'extensions': this.openInternal('shark://extensions/'); break;
       case 'tabSearch': ctx.tools.tabSearch(); break;
+      case 'palette': ctx.palette.open(); break;
+      case 'split': ctx.tabs.toggleSplit(); break;
+      case 'spaces': this.openSpaces($('btn-menu')); break;
       case 'screenshot': ctx.tools.screenshot(); break;
       case 'qr': ctx.tools.qr(); break;
       case 'quit': ctx.api.invoke('app:quit'); break;
@@ -1253,7 +1268,7 @@ export class UI {
   syncTitlebar() {
     if (ctx.platform === 'darwin') return;
     // Resolved inside #app, so private/Tor palettes and the accent tint (color-mix) come out as plain hex.
-    const color = resolveColor('var(--bg)', '#15171c', this.app);
+    const color = resolveColor(ctx.tabs?.vertical ? 'var(--bg-elev)' : 'var(--bg)', '#15171c', this.app);
     const symbolColor = resolveColor('var(--text-2)', '#a9b2c2', this.app);
     ctx.api.invoke('ui:titlebar', { color, symbolColor }).catch(() => {});
   }
@@ -1330,6 +1345,126 @@ export class UI {
   }
 
   /* ================================================================ */
+  /* Vertical tabs                                                     */
+  /* ================================================================ */
+
+  /** Moves the tab strip between the title bar and the sidebar (Settings > Appearance > Tab position). */
+  applyLayout() {
+    const a = ctx.settings.appearance;
+    const vertical = a.tabLayout === 'vertical';
+    this.app.style.setProperty('--side-w', `${a.sidebarWidth}px`);
+    this.app.classList.toggle('side-collapsed', vertical && a.sidebarCollapsed);
+    $('btn-side').title = t(a.sidebarCollapsed ? 'side.expand' : 'side.collapse');
+    if (ctx.tabs.vertical === vertical) return;
+    ctx.tabs.vertical = vertical;
+    this.app.classList.toggle('vertical', vertical);
+    $('side').hidden = !vertical;
+    $('side-resizer').hidden = !vertical;
+    const wrap = $('tabstrip-wrap');
+    if (vertical) {
+      $('side-head').prepend($('window-badge'), $('btn-space'), $('btn-tabsearch'));
+      $('side-tabs').append(wrap);
+    } else {
+      $('titlebar').prepend($('window-badge'), $('btn-space'), wrap);
+      $('titlebar').append($('btn-tabsearch'));
+    }
+    ctx.tabs.hoverCard.hide(true);
+    this.renderSpaces();
+    ctx.tabs.layout();
+    ctx.tabs.active?.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    setTimeout(() => {
+      this.syncTitlebar();
+      this.layoutBookmarks();
+      ctx.tabs.layout();
+    }, 60);
+  }
+
+  toggleVertical() {
+    const next = ctx.settings.appearance.tabLayout === 'vertical' ? 'horizontal' : 'vertical';
+    ctx.api.invoke('settings:set', 'appearance.tabLayout', next).catch(() => {});
+  }
+
+  bindSide() {
+    $('btn-side').addEventListener('click', () => ctx.api.invoke('settings:set', 'appearance.sidebarCollapsed', !ctx.settings.appearance.sidebarCollapsed).catch(() => {}));
+    this.dragBar($('side-resizer'), {
+      move: (e) => {
+        this.sideWidth = Math.round(Math.min(420, Math.max(180, e.clientX)));
+        this.app.style.setProperty('--side-w', `${this.sideWidth}px`);
+      },
+      end: () => {
+        if (this.sideWidth) ctx.api.invoke('settings:set', 'appearance.sidebarWidth', this.sideWidth).catch(() => {});
+      },
+    });
+  }
+
+  /** Dragging a bar between two areas. Pages must not swallow the pointer meanwhile (#app.resizing). */
+  dragBar(el, { move, end }) {
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button')) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      el.classList.add('dragging');
+      this.app.classList.add('resizing');
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (el.classList.contains('dragging')) move(e);
+    });
+    const stop = () => {
+      if (!el.classList.contains('dragging')) return;
+      el.classList.remove('dragging');
+      this.app.classList.remove('resizing');
+      end();
+    };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+  }
+
+  /* ================================================================ */
+  /* Split view                                                        */
+  /* ================================================================ */
+
+  bindSplit() {
+    const divider = $('split-divider');
+    const setRatio = (ratio) => {
+      const pair = ctx.tabs.active?.pair;
+      if (!pair) return;
+      pair.ratio = Math.min(0.8, Math.max(0.2, Math.abs(ratio - 0.5) < 0.012 ? 0.5 : ratio));
+      $('content').style.setProperty('--split', String(pair.ratio));
+    };
+    this.dragBar(divider, {
+      move: (e) => {
+        const r = $('content').getBoundingClientRect();
+        setRatio((e.clientX - r.left) / r.width);
+      },
+      end: () => ctx.tabs.persist(),
+    });
+    divider.addEventListener('dblclick', (e) => {
+      if (!e.target.closest('button')) setRatio(0.5);
+    });
+    divider.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'swap') ctx.tabs.swapPanes();
+      if (act === 'even') setRatio(0.5);
+      if (act === 'close') ctx.tabs.unpair(ctx.tabs.active);
+      if (act) ctx.tabs.persist();
+    });
+  }
+
+  /* ================================================================ */
+  /* Spaces (see spaces.js)                                            */
+  /* ================================================================ */
+
+  renderSpaces() { ctx.spacesUI?.render(); }
+
+  onSpaceChanged(forward) { ctx.spacesUI?.onChanged(forward); }
+
+  openSpaces(anchor) { ctx.spacesUI.open(anchor); }
+
+  editSpace(space, opts) { ctx.spacesUI.edit(space, opts); }
+
+  moveTabToSpace(tab, id) { ctx.spacesUI.moveTab(tab, id); }
+
+  /* ================================================================ */
   /* Toasts                                                            */
   /* ================================================================ */
 
@@ -1380,6 +1515,12 @@ export class UI {
       ctx.tabs.select(Number(sel[1]));
       return;
     }
+    const space = /^selectSpace(\d)$/.exec(action);
+    if (space) {
+      const target = ctx.spaces[Number(space[1]) - 1];
+      if (target) ctx.tabs.switchSpace(target.id);
+      return;
+    }
     switch (action) {
       case 'newTab': ctx.tabs.create({ url: NEWTAB }); break;
       case 'closeTab': if (tab) ctx.tabs.close(tab); break;
@@ -1417,6 +1558,10 @@ export class UI {
       case 'print': this.print(tab); break;
       case 'savePage': if (tab?.wcId) ctx.api.invoke('tab:savePage', tab.wcId); break;
       case 'tabSearch': ctx.tools.tabSearch(); break;
+      case 'palette': ctx.palette.open(); break;
+      case 'split': ctx.tabs.toggleSplit(); break;
+      case 'reader': ctx.reader.toggle(tab); break;
+      case 'toggleVerticalTabs': this.toggleVertical(); break;
       case 'screenshot': ctx.tools.screenshot(); break;
       case 'bookmarkAll': this.bookmarkAllTabs(); break;
       case 'openExtensions': if (ctx.kind === 'normal') this.openInternal('shark://extensions/'); break;
@@ -1444,6 +1589,7 @@ export class UI {
     ctx.downloadsUI?.render();
     ctx.ext?.applyVisibility();
     if (!a.tabHoverCards) ctx.tabs?.hoverCard.hide(true);
+    this.applyLayout();
   }
 
   applySettings(settings, key) {

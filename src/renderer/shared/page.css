@@ -72,11 +72,9 @@ body.loading .shell { opacity: 0; }
   position: relative; display: inline-block; margin-top: 12px; color: var(--accent); font-weight: 650; font-size: 12.5px;
   letter-spacing: 0.01em; text-decoration: none; animation: rise-in 420ms 180ms var(--ease-out) both;
 }
-.sf-site::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 1.5px; border-radius: 2px; background: var(--accent-grad);
-  transform: scaleX(0); transform-origin: left; transition: transform 260ms var(--ease-out);
-}
-.sf-site:hover::after { transform: scaleX(1); }
+/* Drawn as a background: a scaled element would be redrawn on whole pixels, and jump, when the animation ends. */
+.sf-site { padding-bottom: 4px; background: linear-gradient(var(--accent), var(--accent)) left bottom / 0 2px no-repeat; transition: background-size 260ms var(--ease-out); }
+.sf-site:hover { background-size: 100% 2px; }
 
 /* Main column */
 .main { min-width: 0; padding: 0 40px 96px; }

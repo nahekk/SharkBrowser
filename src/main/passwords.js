@@ -12,6 +12,7 @@
  */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const { app, ipcMain, webContents, clipboard, dialog, BrowserWindow, net, powerMonitor } = require('electron');
 const { getDomain } = require('tldts');
 const vault = require('./vault');
@@ -423,13 +424,17 @@ function onPick(tabId, token, index) {
 /* IPC                                                                */
 /* ------------------------------------------------------------------ */
 
-function fromPasswordsPage(event) {
+// Pages that offer to import passwords from another browser, and all they may do with passwords.
+const IMPORT_PAGES = new Set(['settings', 'newtab']);
+const IMPORT_CHANNELS = new Set(['passwords:import', 'passwords:deleteImported']);
+
+function fromPasswordsPage(event, channel) {
   if (bus.isUI(event.sender)) return true;
   const frame = event.senderFrame;
   if (!frame || frame.parent) return false;
   try {
     const u = new URL(frame.url);
-    return u.protocol === 'shark:' && u.hostname === 'passwords';
+    return u.protocol === 'shark:' && (u.hostname === 'passwords' || (IMPORT_CHANNELS.has(channel) && IMPORT_PAGES.has(u.hostname)));
   } catch {
     return false;
   }
@@ -437,7 +442,7 @@ function fromPasswordsPage(event) {
 
 function handle(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
-    if (!fromPasswordsPage(event)) throw new Error(`Forbidden: ${channel}`);
+    if (!fromPasswordsPage(event, channel)) throw new Error(`Forbidden: ${channel}`);
     await ready;
     return fn(event, ...args);
   });
@@ -453,8 +458,8 @@ let clipTimer = null;
 function copySecret(text) {
   clipboard.writeText(text);
   clearTimeout(clipTimer);
-  clipTimer = setTimeout(() => {
-    if (clipboard.readText() === text) clipboard.clear();
+  clipTimer = setTimeout(async () => {
+    if (await clipboard.readText().catch(() => '') === text) clipboard.clear();
   }, CLIPBOARD_CLEAR_MS);
 }
 
@@ -637,6 +642,7 @@ function init() {
     for (const l of d.logins) if (counts.get(l.password) > 0) out[l.id] = counts.get(l.password);
     return out;
   });
+  let imported = null; // path of the last imported file
   handle('passwords:import', async (event) => {
     const d = needDoc();
     const win = BrowserWindow.fromWebContents(event.sender.hostWebContents || event.sender);
@@ -660,7 +666,15 @@ function init() {
       if (existing) updated++; else added++;
     }
     changed();
-    return { added, updated, same };
+    [imported] = res.filePaths;
+    return { added, updated, same, file: path.basename(imported) };
+  });
+  // The exported file holds every password in plain text, so after the import Shark offers to delete it.
+  handle('passwords:deleteImported', async () => {
+    if (!imported) return false;
+    await fs.promises.rm(imported, { force: true });
+    imported = null;
+    return true;
   });
   handle('passwords:export', async (event) => {
     const d = needDoc();

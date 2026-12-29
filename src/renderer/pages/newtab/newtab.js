@@ -2,13 +2,30 @@ import { loadLocale, applyI18n, t, dateLocale, formatNumber, compactNumber } fro
 import { applyAppearance } from '/shared/page.js';
 import { applyIcons, icon } from '/shared/icons.js';
 import { esc, hostOf, formatBytes, formatDuration, letterTile, countUp, debounce } from '/shared/util.js';
-import { syncWhatsNew } from './whatsnew.js';
+import { syncWhatsNew, VERSION } from './whatsnew.js';
+import { Wallpapers } from './wallpapers.js';
 
 const api = window.shark;
 let settings;
 let engines;
 let kind = 'normal';
-const whatsNew = () => syncWhatsNew(settings.newTab.whatsNewSeen, (version) => api.invoke('settings:set', 'newTab.whatsNewSeen', version));
+let welcome = null;
+
+/** New users are greeted first; everybody else sees what an update brought. */
+async function greet() {
+  if (settings.welcomeSeen) {
+    welcome?.hideWelcome();
+    syncWhatsNew(settings.newTab.whatsNewSeen, (version) => api.invoke('settings:set', 'newTab.whatsNewSeen', version));
+    return;
+  }
+  welcome ??= await import('./welcome.js');
+  if (settings.welcomeSeen) return;
+  welcome.showWelcome(async () => {
+    await api.invoke('settings:set', 'newTab.whatsNewSeen', VERSION); // nothing is new to them
+    await api.invoke('settings:set', 'welcomeSeen', true);
+  });
+}
+
 const $ = (id) => document.getElementById(id);
 
 /* ------------------------------------------------------------------ */
@@ -468,11 +485,6 @@ function setupDrawer() {
   $('swatches').addEventListener('click', (e) => {
     const sw = e.target.closest('[data-bg]');
     if (!sw) return;
-    // "Your image": the first click (or a click while it is already on) picks a file.
-    if (sw.dataset.bg === 'custom' && (!userBackground || settings.newTab.background === 'custom')) {
-      api.invoke('ntp:chooseBackground').catch(() => {});
-      return;
-    }
     api.invoke('settings:set', 'newTab.background', sw.dataset.bg);
   });
   $('font-picks').addEventListener('click', (e) => {
@@ -537,19 +549,7 @@ function setupSupport() {
   });
 }
 
-/* Custom background image: bytes from the main process, shown through a blob: URL. */
-let userBackground = null;
-let userBackgroundVersion = -1;
-async function loadUserBackground() {
-  const version = settings.newTab.backgroundVersion;
-  if (version === userBackgroundVersion) return;
-  userBackgroundVersion = version;
-  const bytes = await api.invoke('ntp:background').catch(() => null);
-  if (userBackground) URL.revokeObjectURL(userBackground);
-  userBackground = bytes ? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })) : null;
-  document.body.style.setProperty('--user-bg', userBackground ? `url("${userBackground}")` : 'none');
-  $('sw-custom').classList.toggle('has-image', Boolean(userBackground));
-}
+let wallpapers = null; // the user's own images, see wallpapers.js
 
 const BACKGROUNDS = ['ocean', 'aurora', 'sunset', 'forest', 'midnight', 'plain', 'custom'];
 
@@ -557,7 +557,8 @@ function applySettings() {
   const nt = settings.newTab;
   const body = document.body;
   let bg = kind === 'normal' ? nt.background : 'ocean';
-  if (bg === 'custom' && !userBackground) bg = 'ocean'; // until (or unless) the image loads
+  if (wallpapers?.editing) bg = 'custom';
+  if (bg === 'custom' && !wallpapers?.ready) bg = 'ocean'; // until (or unless) the image loads
   body.classList.remove(...BACKGROUNDS.map((b) => `bg-${b}`));
   body.classList.add(`bg-${bg}`);
   body.dataset.tileFont = nt.font || 'outfit';
@@ -570,6 +571,7 @@ function applySettings() {
   }
   for (const sw of document.querySelectorAll('.sw')) sw.classList.toggle('on', sw.dataset.bg === nt.background);
   if (kind === 'normal') {
+    wallpapers?.renderList();
     $('stats').hidden = !nt.showStats;
     $('clock').hidden = !nt.showClock;
     $('greeting').hidden = !nt.showGreeting;
@@ -611,6 +613,7 @@ function renderPrivate(torStatus) {
 /* ------------------------------------------------------------------ */
 
 async function init() {
+  api.on('settings:changed', (next) => { settings = next; }); // also while the page is still loading
   [settings, engines, { kind }] = await Promise.all([api.invoke('settings:get'), api.invoke('settings:engines'), api.invoke('page:context')]);
   applyAppearance(settings);
   await loadLocale(settings.language);
@@ -626,8 +629,10 @@ async function init() {
     setupDialog();
     setupDrawer();
     setupSupport();
-    await loadUserBackground();
+    wallpapers = new Wallpapers({ onChange: applySettings });
+    await wallpapers.init();
     applySettings();
+    if (location.hash.startsWith('#wallpaper=')) wallpapers.edit(location.hash.slice('#wallpaper='.length)); // from Settings
     await Promise.all([loadTiles(), loadStats(true)]);
     setInterval(() => {
       if (document.visibilityState === 'visible') loadStats();
@@ -641,19 +646,17 @@ async function init() {
     if (kind === 'tor') api.on('tor:status', renderPrivate);
   }
 
+  let shown = { language: settings.language, engine: settings.search.engine };
   api.on('settings:changed', async (next) => {
-    const reload = next.language !== settings.language;
-    const engineChanged = next.search.engine !== settings.search.engine;
-    settings = next;
+    const reload = next.language !== shown.language;
+    const engineChanged = next.search.engine !== shown.engine;
+    shown = { language: next.language, engine: next.search.engine };
     if (reload) {
       location.reload();
       return;
     }
     applyAppearance(settings);
-    if (kind === 'normal') {
-      await loadUserBackground();
-      whatsNew();
-    }
+    if (kind === 'normal') greet();
     applySettings();
     if (engineChanged) {
       renderEngine();
@@ -668,7 +671,7 @@ async function init() {
     renderEngine();
   });
   document.body.classList.remove('loading');
-  if (kind === 'normal') whatsNew();
+  if (kind === 'normal') greet();
   if (!document.hasFocus()) $('search-input').blur();
 }
 

@@ -17,6 +17,7 @@ if ((store.data.schemaVersion || 0) < SCHEMA_VERSION) {
     delete store.data.shields.blockThirdPartyCookies;
     if (store.data.claude.apiKeyEnc) store.data.claude.mode = 'api'; // keep working the way it was set up
   }
+  if (from < 4) store.data.welcomeSeen = !store.isNew; // 0.5: the welcome window is for new users only
   store.data.schemaVersion = SCHEMA_VERSION;
   store.save();
 }

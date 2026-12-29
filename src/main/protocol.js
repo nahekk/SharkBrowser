@@ -6,6 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { RENDERER } = require('./paths');
+const wallpapers = require('./wallpapers');
 
 const PAGE_HOSTS = new Set(['newtab', 'settings', 'history', 'bookmarks', 'downloads', 'extensions', 'passwords']);
 const SHARED_DIRS = new Set(['shared', 'locales', 'assets']);
@@ -20,6 +21,10 @@ const MIME = {
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
   '.woff2': 'font/woff2',
 };
 
@@ -59,6 +64,7 @@ function resolveFile(url, allowUI) {
   try { rel = decodeURIComponent(url.pathname); } catch { return null; }
   if (!rel || rel === '/') rel = '/index.html';
   const first = rel.split('/')[1];
+  if (first === 'wallpaper') return host === 'newtab' || host === 'settings' ? wallpapers.fileFor(rel.slice('/wallpaper/'.length)) : null;
   if (SHARED_DIRS.has(first)) base = RENDERER;
   const file = path.normalize(path.join(base, rel));
   if (!file.startsWith(base + path.sep)) return null;
@@ -86,7 +92,7 @@ function makeHandler({ allowUI }) {
           'content-type': MIME[ext] || 'application/octet-stream',
           'content-security-policy': url.hostname === 'browser' ? UI_CSP : PAGE_CSP,
           'x-content-type-options': 'nosniff',
-          'cache-control': 'no-cache',
+          'cache-control': url.pathname.startsWith('/wallpaper/') ? 'max-age=31536000, immutable' : 'no-cache',
         },
       });
     } catch {

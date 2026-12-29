@@ -214,7 +214,7 @@ function parseSetCookie(line) {
 /* ------------------------------------------------------------------ */
 
 const SAME_SITE = new Set(['None', 'Lax', 'Strict']);
-const MAX_COOKIES = 3000;
+const MAX_COOKIES = 6000;
 
 function pageOf(wc) {
   const url = wc && !wc.isDestroyed() ? wc.getURL() : '';
@@ -378,7 +378,9 @@ function fromJson(text, host) {
     }
     throw new Error('FORMAT');
   }
-  return listed.filter((c) => c && typeof c === 'object').map((c) => {
+  // Cookies that other companies set inside a website stay behind: here they would follow you everywhere.
+  const embedded = (c) => Boolean(c.partitionKey?.topLevelSite) && siteOf(c.partitionKey.topLevelSite) !== siteOf(c.domain);
+  return listed.filter((c) => c && typeof c === 'object' && !embedded(c)).map((c) => {
     let domain = String(c.domain || c.host || host);
     if (c.hostOnly === true) domain = domain.replace(/^\./, '');
     else if (c.hostOnly === false && !domain.startsWith('.')) domain = `.${domain}`;
@@ -461,15 +463,39 @@ async function importText(wc, text, target) {
   if (!cookies.length) return { error: 'FORMAT' };
   const foreign = [...new Set(cookies.map((c) => siteOf(c.domain)).filter((s) => s !== page.site))];
   if (foreign.length && !target) return { choose: foreign, total: cookies.length, site: page.site };
+  return store(wc, target === 'here' ? cookies.map((c) => moveTo(page, c)) : cookies, failed);
+}
+
+async function store(wc, cookies, failed) {
   const now = Date.now() / 1000;
   let added = 0;
   let expired = 0;
   for (const c of cookies) {
     if (c.expires && c.expires < now) expired++;
-    else if (await write(wc, target === 'here' ? moveTo(page, c) : c)) added++;
+    else if (await write(wc, c)) added++;
     else failed++;
   }
   return { added, expired, failed };
+}
+
+/**
+ * Imports the cookies of all websites at once, e.g. exported from another browser with the Cookie-Editor
+ * extension (Settings > Import). They go to the profile, or space, that `wc` belongs to.
+ */
+async function importAll(wc, text) {
+  let found;
+  try {
+    found = parse(text, { host: '', site: '', secure: true });
+  } catch (err) {
+    return { error: err.message };
+  }
+  const cookies = [];
+  let failed = 0;
+  for (const raw of found.slice(0, MAX_COOKIES)) {
+    try { cookies.push(clean(raw)); } catch { failed++; }
+  }
+  if (!cookies.length) return { error: 'FORMAT' };
+  return { ...await store(wc, cookies, failed), sites: new Set(cookies.map((c) => siteOf(c.domain))).size };
 }
 
 module.exports = {
@@ -484,6 +510,7 @@ module.exports = {
   clear,
   exportText,
   importText,
+  importAll,
   parseSetCookie,
   partitioned,
 };

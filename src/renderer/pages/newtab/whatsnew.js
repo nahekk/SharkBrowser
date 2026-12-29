@@ -4,14 +4,18 @@ import { t } from '/shared/i18n.js';
 import { icon } from '/shared/icons.js';
 import { esc } from '/shared/util.js';
 
-export const VERSION = '0.4.4';
+export const VERSION = '0.5.0';
 
 // icon, strings (key.title and key.text), colour, badge
 const ITEMS = [
-  ['external', 'whatsnew.links', '#4c9bff'],
-  ['download', 'whatsnew.linkDownloads', '#2fbf8f'],
-  ['fullscreen', 'whatsnew.macFullscreen', '#ef6f9f', 'macOS'],
-  ['spark', 'whatsnew.models', '#e07a55'],
+  ['import', 'whatsnew.import', '#2fbf8f'],
+  ['layers', 'whatsnew.spaces', '#8b6cff'],
+  ['sidebar', 'whatsnew.vertical', '#4c9bff'],
+  ['columns', 'whatsnew.split', '#ef6f9f'],
+  ['command', 'whatsnew.palette', '#f0a030'],
+  ['book', 'whatsnew.reader', '#e07a55'],
+  ['image', 'whatsnew.wallpapers', '#22b5c9'],
+  ['spark', 'whatsnew.glass', '#a06bff'],
 ];
 
 let el = null;
@@ -40,6 +44,7 @@ function onKey(e) {
 function show(onSeen) {
   el = document.createElement('div');
   el.id = 'whatsnew';
+  el.className = 'wn-scrim';
   el.innerHTML = `
     <section class="wn-box" role="dialog" aria-modal="true" aria-labelledby="wn-title">
       <header class="wn-head">
@@ -51,7 +56,7 @@ function show(onSeen) {
       <div class="wn-grid">${ITEMS.map(([ic, key, color, badge]) => `
         <article style="--c:${color}">
           <span class="wn-ic">${icon(ic)}</span>
-          <div><h3>${esc(t(`${key}.title`))}${badge ? `<em>${badge}</em>` : ''}</h3><p>${esc(t(`${key}.text`))}</p></div>
+          <div><h3>${esc(t(`${key}.title`))}${badge ? `<em>${badge}</em>` : ''}</h3><p>${esc(t(`${key}.text`, { key: window.shark.platform === 'darwin' ? '⇧⌘P' : 'Ctrl+Shift+P' }))}</p></div>
         </article>`).join('')}
       </div>
       <footer class="wn-foot">

@@ -33,6 +33,9 @@ function match(input) {
         case 'KeyD': return 'bookmarkAll';
         case 'KeyE': return 'openExtensions';
         case 'KeyW': return 'closeWindow';
+        case 'KeyP': return 'palette';
+        case 'KeyX': return 'split';
+        case 'Comma': return 'toggleVerticalTabs';
         case 'Backspace': return isMac ? 'clearData' : null; // ⇧⌘⌫: Mac keyboards have no Delete key
         case 'BracketLeft': return isMac ? 'prevTab' : null; // ⇧⌘[ / ⇧⌘], like Safari and Chrome
         case 'BracketRight': return isMac ? 'nextTab' : null;
@@ -78,6 +81,9 @@ function match(input) {
   }
 
   if (alt && shift && !mod && code === 'KeyN') return 'newTorWindow';
+  // Spaces: Alt+1...9; on macOS, where Option types characters, Control+1...9.
+  const space = /^Digit([1-9])$/.exec(code);
+  if (space && !shift && (isMac ? input.control && !input.meta && !alt : alt && !input.control && !input.meta)) return `selectSpace${space[1]}`;
   if (alt && !shift && !mod && !isMac && (code === 'KeyF' || code === 'KeyE')) return 'openMenu';
   if (alt && !mod && !shift) {
     if (key === 'ArrowLeft') return 'back';
@@ -86,6 +92,7 @@ function match(input) {
     if (code === 'KeyD' && !isMac) return 'focusOmnibox';
   }
   if (isMac && input.meta && input.alt && code === 'KeyI') return 'devtools';
+  if (isMac && input.meta && input.alt && code === 'KeyR') return 'reader';
   if (isMac && input.meta && input.alt && code === 'ArrowRight') return 'nextTab';
   if (isMac && input.meta && input.alt && code === 'ArrowLeft') return 'prevTab';
 
@@ -94,6 +101,7 @@ function match(input) {
       case 'F5': return shift ? 'hardReload' : 'reload';
       case 'F3': return shift ? 'findPrev' : 'findNext';
       case 'F6': return 'focusOmnibox';
+      case 'F9': return 'reader';
       case 'F11': return 'fullscreen';
       case 'F12': return 'devtools';
       case 'BrowserBack': return 'back';

@@ -12,6 +12,9 @@ import { PrintDialog } from './print.js';
 import { ExtensionsUI } from './extensions.js';
 import { Tools } from './tools.js';
 import { Autofill } from './autofill.js';
+import { SpacesUI } from './spaces.js';
+import { Palette } from './palette.js';
+import { Reader } from './reader.js';
 
 async function boot() {
   const api = ctx.api;
@@ -21,6 +24,8 @@ async function boot() {
   ctx.settings = data.settings;
   ctx.engines = data.engines;
   ctx.bookmarks = data.bookmarks;
+  ctx.spaces = data.spaces?.length ? data.spaces : [{ id: 'default', name: '', color: 'blue', icon: 'home' }];
+  ctx.spaceIcons = data.spaceIcons || ['home'];
   ctx.downloads = data.downloads;
   ctx.webviewsEl = document.getElementById('webviews');
   const sites = await api.invoke('sites:list').catch(() => ({ shieldsDown: [] }));
@@ -35,7 +40,6 @@ async function boot() {
   applyI18n();
 
   ctx.tabs = new TabManager();
-  ctx.tabs.restoreGroups(data.init?.groups);
   ctx.omnibox = new Omnibox();
   ctx.ui = new UI();
   ctx.downloadsUI = new DownloadsUI();
@@ -44,15 +48,32 @@ async function boot() {
   ctx.tools = new Tools();
   ctx.ext = new ExtensionsUI();
   ctx.autofill = new Autofill();
+  ctx.spacesUI = new SpacesUI();
+  ctx.palette = new Palette();
+  ctx.reader = new Reader();
   ctx.ui.init(data);
   ctx.ext.init(data.extensions);
   ctx.claude = new ClaudePanel();
 
   // Events from the main process
   api.on('shortcut', (action) => ctx.ui.shortcut(action));
-  api.on('tab:open', ({ url, background, openerId }) => {
-    ctx.tabs.create({ url, openerId: openerId ?? null }, { activate: !background });
+  api.on('tab:open', ({ url, background, openerId, split, space }) => {
+    const opener = openerId != null ? ctx.tabs.byWebContents(openerId) : null;
+    if (split) {
+      if (opener && opener !== ctx.tabs.active) ctx.tabs.activate(opener);
+      ctx.tabs.openSplit({ url });
+      return;
+    }
+    // A page in a space that is not shown can open tabs there, but not switch the window to it.
+    const hidden = opener && opener.space !== ctx.tabs.space && !space;
+    ctx.tabs.create({ url, openerId: openerId ?? null, space }, { activate: !background && !hidden });
   });
+  api.on('spaces:changed', (list) => {
+    if (ctx.kind !== 'normal') return;
+    ctx.tabs.onSpaces(list);
+    ctx.ui.renderSpaces();
+  });
+  api.on('reader:closed', ({ tabId }) => ctx.reader.onClosed(ctx.tabs.byWebContents(tabId)));
   api.on('tab:select', ({ tabId }) => {
     const tab = ctx.tabs.byWebContents(tabId);
     if (tab) ctx.tabs.activate(tab);
@@ -103,19 +124,13 @@ async function boot() {
       ctx.ui.renderBookmarksBar();
     }
     ctx.ui.applySettings(settings, key);
-    for (const tab of ctx.tabs.tabs) tab.render();
+    for (const tab of ctx.tabs.allTabs()) tab.render();
   });
 
   // Initial tabs: restored session, URLs from the OS, or a new tab.
   const init = data.init || {};
-  if (Array.isArray(init.tabs) && init.tabs.length) {
-    ctx.tabs.restoring = true;
-    const activeIndex = Math.min(init.active || 0, init.tabs.length - 1);
-    init.tabs.forEach((t, i) => {
-      ctx.tabs.create({ url: t.url, title: t.title, pinned: t.pinned, group: t.group || null, sleeping: i !== activeIndex, restore: t.restore || null }, { activate: i === activeIndex });
-    });
-  }
-  ctx.tabs.finishRestore();
+  if (Array.isArray(init.tabs) && init.tabs.length) ctx.tabs.restoreSession(init);
+  ctx.ui.renderSpaces();
   for (const url of init.urls || []) ctx.tabs.create({ url });
   if (!ctx.tabs.tabs.length) ctx.tabs.create({ url: NEWTAB });
   api.invoke('ui:ready').catch(() => {}); // URLs the OS sent while this window was starting

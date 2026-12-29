@@ -193,9 +193,8 @@ function setup() {
 }
 
 async function importFlow() {
-  const sources = await api.invoke('bookmarks:importSources').catch(() => []);
-  const names = { brave: 'Brave', chrome: 'Google Chrome', edge: 'Microsoft Edge', vivaldi: 'Vivaldi', opera: 'Opera' };
-  const options = [...sources.map((s) => [s, names[s] || s]), ['html', t('settings.importHtml')]];
+  const sources = (await api.invoke('import:sources').catch(() => [])).filter((s) => s.bookmarks !== 0);
+  const options = [...sources.map((s) => [s.id, s.profile ? `${s.name} (${s.profile})` : s.name]), ['html', t('settings.importHtml')]];
   const result = await formDialog({
     title: t('settings.import'),
     text: esc(t('settings.importDialog')),
@@ -205,7 +204,7 @@ async function importFlow() {
   if (!result) return;
   const added = result.source === 'html'
     ? await api.invoke('bookmarks:importFile')
-    : await api.invoke('bookmarks:importBrowser', result.source);
+    : (await api.invoke('import:run', result.source, { bookmarks: true })).bookmarks.count;
   if (added === null || added === undefined) return;
   toast(t('settings.imported', { n: added }));
   await load();

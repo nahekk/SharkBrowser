@@ -53,9 +53,14 @@ export class Omnibox {
   }
 
   /* ---------- Display ---------- */
+  /** In a window in the background the field stays the active element, but nobody is typing in it. */
+  get editing() {
+    return document.activeElement === this.input && this.box.classList.contains('focused');
+  }
+
   update(tab) {
     if (!tab) return;
-    const editing = document.activeElement === this.input;
+    const { editing } = this;
     if (!editing || tab.typed === null) {
       const text = tab.typed ?? this.urlText(tab.url);
       if (!editing) this.input.value = text;
@@ -93,7 +98,7 @@ export class Omnibox {
     const el = this.security;
     const url = tab.url;
     el.className = 'omni-chip';
-    if (isNewTab(url) || document.activeElement === this.input) {
+    if (isNewTab(url) || this.editing) {
       el.classList.add('search');
       el.innerHTML = ctx.kind === 'tor' ? icon('onion') : icon('search');
       if (ctx.kind === 'tor') el.classList.add('tor');
@@ -277,7 +282,7 @@ export class Omnibox {
   tabMatches(query) {
     const q = query.toLowerCase();
     if (q.length < 2) return [];
-    return ctx.tabs.tabs
+    return ctx.tabs.allTabs()
       .filter((tb) => tb !== ctx.tabs.active && !isNewTab(tb.url) && (`${tb.title} ${tb.url}`.toLowerCase().includes(q)))
       .slice(0, 2)
       .map((tb) => ({ type: 'tab', tab: tb, url: tb.url, title: tb.displayTitle() }));
@@ -356,7 +361,7 @@ export class Omnibox {
     }
     this.close();
     const tab = ctx.tabs.active;
-    if (item.type === 'tab' && item.tab && ctx.tabs.tabs.includes(item.tab)) {
+    if (item.type === 'tab' && item.tab && ctx.tabs.allTabs().includes(item.tab)) {
       if (tab) {
         tab.typed = null;
         this.input.value = this.urlText(tab.url);

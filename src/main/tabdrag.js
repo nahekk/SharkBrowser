@@ -124,6 +124,15 @@ function stripAt(point, exclude) {
     const win = info.win;
     if (info.kind !== 'normal' || win === exclude || win.isDestroyed() || win.isMinimized() || !win.isVisible()) continue;
     const b = win.getContentBounds();
+    if (windows.verticalTabs()) {
+      // Vertical tabs: the sidebar, below the toolbar.
+      const settings = require('./settings');
+      const side = settings.get('appearance.sidebarCollapsed') ? 54 : settings.get('appearance.sidebarWidth');
+      if (point.x >= b.x - 6 && point.x < b.x + side + 8 && point.y >= b.y + windows.titlebarHeight(win) && point.y < b.y + b.height) {
+        return { win, x: point.x - b.x, y: point.y - b.y };
+      }
+      continue;
+    }
     const band = windows.titlebarHeight(win) + 8;
     if (point.x >= b.x + CAPTION_LEFT && point.x < b.x + b.width - CAPTION_RIGHT && point.y >= b.y - 6 && point.y < b.y + band) {
       return { win, x: point.x - b.x, y: point.y - b.y };
@@ -158,7 +167,7 @@ function tick() {
       if (d.single) d.source.setOpacity(0.55);
     }
     d.target = hit;
-    hit.win.webContents.send('drag:over', { x: hit.x, title: d.title, favicon: d.favicon });
+    hit.win.webContents.send('drag:over', { x: hit.x, y: hit.y, title: d.title, favicon: d.favicon });
   }
 }
 
@@ -226,6 +235,7 @@ function start(ui, info) {
     url: String(info.url || '').slice(0, 4096),
     title: String(info.title || '').slice(0, 300),
     favicon: String(info.favicon || '').slice(0, 200000),
+    space: String(info.space || '').slice(0, 20), // a new window opens in the tab's space
     light: Boolean(info.light),
     single: Boolean(info.single),
     target: null,
@@ -270,7 +280,7 @@ async function drop(ui) {
   const token = guest ? stash(guest, d.url) : null;
   const tab = { url: d.url, title: d.title, favicon: d.favicon, restore: token };
   if (target) {
-    target.win.webContents.send('drag:accept', { ...tab, x: target.x });
+    target.win.webContents.send('drag:accept', { ...tab, x: target.x, y: target.y });
     if (target.win.isMinimized()) target.win.restore();
     target.win.focus();
     return 'moved';
@@ -280,7 +290,8 @@ async function drop(ui) {
   const b = d.source.getNormalBounds();
   await windows.createWindow({
     kind: 'normal',
-    tabs: [{ url: d.url, title: d.title, pinned: false, restore: token }],
+    tabs: [{ url: d.url, title: d.title, pinned: false, restore: token, space: d.space }],
+    space: d.space,
     at: { x: Math.round(p.x - Math.min(160, b.width / 3)), y: Math.round(p.y - 18), width: b.width, height: b.height },
   });
   return 'moved';

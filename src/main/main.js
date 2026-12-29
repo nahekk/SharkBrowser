@@ -84,6 +84,8 @@ app.whenReady().then(async () => {
   const windows = require('./windows');
   const { session: sessionData } = require('./data');
 
+  require('./spaces').sweep();
+  require('./wallpapers').migrate();
   sessions.initDefault();
   sessions.applySecureDns();
   shields.init();

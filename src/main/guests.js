@@ -7,6 +7,7 @@ const { app, Menu, MenuItem, clipboard, shell, dialog, BrowserWindow, webContent
 const path = require('node:path');
 const shortcuts = require('./shortcuts');
 const sessions = require('./sessions');
+const spaces = require('./spaces');
 const useragent = require('./useragent');
 const shields = require('./shields');
 const favicons = require('./favicons');
@@ -85,7 +86,13 @@ function buildContextMenu(wc, params) {
   if (params.linkURL) {
     const link = params.linkURL;
     items.push({ label: t('ctx.openLinkNewTab'), click: () => openTab(link, true) });
+    if (!claudePanel.isPanel(wc) && hostUI(wc)) items.push({ label: t('ctx.openLinkSplit'), click: () => sendToHost(wc, 'tab:open', { url: link, split: true, openerId: wc.id }) });
     if (kind === 'normal') {
+      const own = sessions.getSync('normal') === wc.session ? spaces.DEFAULT_ID : spaces.list().find((s) => s.id !== spaces.DEFAULT_ID && sessions.getSpace(s.id) === wc.session)?.id;
+      const others = spaces.list().filter((s) => s.id !== own);
+      if (others.length && hostUI(wc)) {
+        items.push({ label: t('ctx.openLinkSpace'), submenu: others.map((s) => ({ label: s.name || t('spaces.default'), click: () => sendToHost(wc, 'tab:open', { url: link, space: s.id, background: false }) })) });
+      }
       items.push({ label: t('ctx.openLinkPrivate'), click: () => require('./windows').createWindow({ kind: 'private', urls: [link] }) });
       items.push({ label: t('ctx.openLinkTor'), click: () => require('./windows').createWindow({ kind: 'tor', urls: [link] }) });
     }
@@ -151,6 +158,7 @@ function buildContextMenu(wc, params) {
     if (web && tab) {
       items.push({ label: t('ctx.qrCode'), click: () => sendToHost(wc, 'page:qr', { tabId: wc.id }) });
       items.push({ label: t('ctx.screenshot'), click: () => sendToHost(wc, 'shortcut', 'screenshot', wc.id) });
+      items.push({ label: t('ctx.reader'), click: () => sendToHost(wc, 'shortcut', 'reader', wc.id) });
     }
     if (web && kind !== 'tor') {
       items.push({ label: t('ctx.translatePage'), click: () => openTab(`https://translate.google.com/translate?sl=auto&tl=${translateTarget()}&u=${encodeURIComponent(wc.getURL())}`, false) });
@@ -197,6 +205,7 @@ function attachShortcuts(wc, getHost) {
     if (!action) return;
     const host = getHost();
     if (!host) return;
+    if (action.startsWith('selectSpace') && spaces.list().length < Number(action.slice(-1))) return; // the page may use the keys
     event.preventDefault();
     if (claudePanel.isPanel(wc) && (action === 'reload' || action === 'hardReload')) wc.reload(); // the panel, not the tab next to it
     else host.send('shortcut', action, wc.id);
@@ -322,10 +331,13 @@ function init() {
       const windows = require('./windows');
       const info = windows.infoFor(wc);
       const expected = info ? sessions.PARTITIONS[info.kind] : null;
-      if (!expected || params.partition !== expected) {
+      // Normal windows also show tabs of the other spaces, each with a partition of its own.
+      const space = info?.kind === 'normal' && params.partition !== expected ? spaces.byPartition(params.partition) : null;
+      if (!expected || (params.partition !== expected && !space)) {
         event.preventDefault();
         return;
       }
+      if (space) sessions.getSpace(space); // user agent, Shields, permissions... before anything loads
       delete webPreferences.preloadURL;
       webPreferences.preload = PAGE_PRELOAD;
       webPreferences.nodeIntegration = false;

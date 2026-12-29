@@ -1,9 +1,18 @@
 ## What's new
 
-- **Links from other apps open.** Clicking a link in Discord, Mail or another app only worked for the first link after Shark started. Now every link opens.
-- **Downloads from other apps work.** A link to a file downloads it, and no empty tab stays behind.
-- **macOS: full screen fixed.** After a full screen video, on YouTube for example, the page kept covering the tabs and the address bar. They come back now.
-- **Claude Opus 5.6 and Sonnet 5.6** in Ask Claude with an API key.
+- **Import from other browsers.** Bookmarks, history and extensions from Brave, Chrome, Edge, Opera, Opera GX and Vivaldi (bookmarks and history from Firefox), passwords from a CSV file, and signed-in websites through Cookie-Editor. Short animations show every step. New users see it at the first start; it's also in Settings > Import.
+- **Spaces.** Separate sets of tabs, each with its own sign-ins.
+- **Vertical tabs.** Turn them on in Settings > Appearance.
+- **Split view.** Two pages next to each other in one window.
+- **Command palette.** Ctrl+Shift+P (Shift+Cmd+P on macOS) finds tabs, bookmarks, history, settings and commands.
+- **Reading mode.** F9 (Option+Cmd+R on macOS), or the book icon in the address bar, shows just the article.
+- **Better wallpapers.** Images on the new tab page are sharp now. Add as many as you like, move, zoom, dim and adjust each one, or let them change by themselves.
+- **New Settings,** in a liquid glass style.
+
+Fixed:
+
+- A copied password is cleared from the clipboard after 30 seconds again.
+- **Paste and go** and copying a screenshot to the clipboard work again.
 
 ## Download
 

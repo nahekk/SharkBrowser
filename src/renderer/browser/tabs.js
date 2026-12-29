@@ -1,6 +1,10 @@
 // Tabs: one <webview> per tab, a tab strip with smooth drag-to-reorder, tab
 // groups, pinning, muting, sleeping (memory saver) and reopening closed tabs.
-import { ctx, NEWTAB, isNewTab } from './ctx.js';
+//
+// Spaces: `tabs`, `groups` and `active` are those of the space the window shows. The tabs of the
+// other spaces wait in `stash`; they stay loaded, but are not in the strip.
+// Split view: two tabs of a space form a pair ({ l, r, ratio }) and are shown side by side.
+import { ctx, NEWTAB, isNewTab, partitionFor } from './ctx.js';
 import { icon } from '/shared/icons.js';
 import { t, tn } from '/shared/i18n.js';
 import { esc, hostOf, formatBytes } from '/shared/util.js';
@@ -20,10 +24,14 @@ function originOf(url) {
   try { return new URL(url).origin; } catch { return ''; }
 }
 
+// The strip runs along the title bar, or down the sidebar with vertical tabs.
+const HORIZONTAL = { start: 'left', size: 'width', offset: 'offsetWidth', client: 'clientX', cross: 'clientY', margins: ['marginLeft', 'marginRight'], scroll: 'scrollLeft', move: (v) => `translateX(${v}px)` };
+const VERTICAL = { start: 'top', size: 'height', offset: 'offsetHeight', client: 'clientY', cross: 'clientX', margins: ['marginTop', 'marginBottom'], scroll: 'scrollTop', move: (v) => `translateY(${v}px)` };
+
 const reducedMotion = () => document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class Tab {
-  constructor(mgr, { url = NEWTAB, title = '', pinned = false, sleeping = false, openerId = null, group = null, restore = null }) {
+  constructor(mgr, { url = NEWTAB, title = '', pinned = false, sleeping = false, openerId = null, group = null, restore = null, space = 'default' }) {
     this.mgr = mgr;
     this.id = nextId++;
     this.url = url;
@@ -31,6 +39,10 @@ export class Tab {
     this.favicon = null;
     this.pinned = pinned;
     this.group = pinned ? null : group;
+    this.space = space;
+    this.pair = null; // split view: { l, r, ratio }
+    this.reader = false; // reading mode is open
+    this.readable = false; // the page looks like an article
     this.loading = false;
     this.audible = false;
     this.muted = false;
@@ -96,7 +108,7 @@ export class Tab {
 
   createWebview(url) {
     const wv = document.createElement('webview');
-    wv.setAttribute('partition', ctx.partition);
+    wv.setAttribute('partition', partitionFor(this.space));
     wv.setAttribute('allowpopups', '');
     wv.setAttribute('plugins', '');
     const token = this.restoreToken;
@@ -115,7 +127,7 @@ export class Tab {
     this.webview = wv;
     this.ready = false;
     this.bind(wv);
-    if (this.mgr.active === this) wv.classList.add('active');
+    this.mgr.paintPane(this);
     ctx.webviewsEl.appendChild(wv);
   }
 
@@ -148,6 +160,8 @@ export class Tab {
       this.mgr.emit(this, 'loading');
     });
     on('did-navigate', (e) => {
+      this.reader = false;
+      this.readable = false;
       this.setUrl(e.url);
       const zoom = safe(() => wv.getZoomFactor(), 1);
       if (Math.abs(zoom - this.zoom) > 0.001) {
@@ -194,7 +208,10 @@ export class Tab {
     });
     on('enter-html-full-screen', () => this.setFullscreen(true));
     on('leave-html-full-screen', () => this.setFullscreen(false));
-    on('focus', () => ctx.ui?.closePopups());
+    on('focus', () => {
+      ctx.ui?.closePopups();
+      if (this.mgr.active !== this && this.mgr.isShown(this)) this.mgr.activate(this, { focus: false }); // the other half of a split view
+    });
   }
 
   /** The page (a video, a game) fills the screen, see UI.setHtmlFullscreen. */
@@ -247,6 +264,7 @@ export class Tab {
     el.classList.toggle('audible', this.audible && !this.muted);
     el.classList.toggle('muted', this.muted);
     el.classList.toggle('sleeping', this.sleeping);
+    el.classList.toggle('paired', Boolean(this.pair));
     const title = this.displayTitle();
     const titleEl = el.querySelector('.tab-title');
     if (titleEl.textContent !== title) titleEl.textContent = title;
@@ -400,8 +418,9 @@ class HoverCard {
     const wasHidden = this.el.hidden;
     this.el.hidden = false;
     const w = this.el.offsetWidth;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, rect.left));
-    this.el.style.transform = `translate(${left}px, ${rect.bottom + 6}px)`;
+    const left = this.mgr.vertical ? rect.right + 10 : Math.max(8, Math.min(window.innerWidth - w - 8, rect.left));
+    const top = this.mgr.vertical ? Math.max(8, Math.min(window.innerHeight - this.el.offsetHeight - 8, rect.top)) : rect.bottom + 6;
+    this.el.style.transform = `translate(${left}px, ${top}px)`;
     if (wasHidden) {
       this.el.classList.remove('in');
       void this.el.offsetWidth;
@@ -476,6 +495,9 @@ export class TabManager {
     this.tabs = [];
     this.groups = new Map(); // id -> { id, title, color, collapsed, chip }
     this.active = null;
+    this.space = 'default';
+    this.stash = new Map(); // space id -> { tabs, groups, active } of the spaces not shown
+    this.vertical = false; // set by UI.applyLayout
     this.byWc = new Map();
     this.closed = [];
     this.mru = [];
@@ -487,7 +509,7 @@ export class TabManager {
     this.setupDrag();
     this.setupDropTarget();
     this.setupWidthFreeze();
-    new ResizeObserver(() => this.layout()).observe(this.strip.parentElement.parentElement);
+    new ResizeObserver(() => this.layout()).observe(document.getElementById('titlebar'));
     setInterval(() => this.memorySaver(), 60e3);
   }
 
@@ -505,6 +527,219 @@ export class TabManager {
 
   byWebContents(id) {
     return this.byWc.get(Number(id)) || null;
+  }
+
+  get axis() {
+    return this.vertical ? VERTICAL : HORIZONTAL;
+  }
+
+  /** The tabs of every space, the shown one first. */
+  allTabs() {
+    return [...this.tabs, ...[...this.stash.values()].flatMap((s) => s.tabs)];
+  }
+
+  /* ---------------- Spaces ---------------- */
+
+  tabsIn(space) {
+    return space === this.space ? this.tabs : this.stash.get(space)?.tabs || [];
+  }
+
+  stashOf(space) {
+    if (!this.stash.has(space)) this.stash.set(space, { tabs: [], groups: new Map(), active: null });
+    return this.stash.get(space);
+  }
+
+  /** Shows another space. fill: open a new tab page in it when it has no tabs. */
+  switchSpace(id, { fill = true } = {}) {
+    if (id === this.space || !ctx.spaces.some((s) => s.id === id)) return false;
+    if (this.drag) this.dragEnd({ pointerId: this.drag.pointerId }, true);
+    this.hoverCard.hide(true);
+    this.dropPreviewEnd(true);
+    const order = ctx.spaces.map((s) => s.id);
+    const forward = order.indexOf(id) > order.indexOf(this.space);
+    if (this.tabs.length) this.stash.set(this.space, { tabs: this.tabs, groups: this.groups, active: this.active });
+    const next = this.stash.get(id) || { tabs: [], groups: new Map(), active: null };
+    this.stash.delete(id);
+    this.previousSpace = this.space;
+    this.space = id;
+    this.tabs = next.tabs;
+    this.groups = next.groups;
+    this.active = null;
+    this.strip.replaceChildren();
+    this.renderStrip();
+    this.layoutPanes();
+    ctx.ui?.onSpaceChanged(forward);
+    if (fill) {
+      if (this.tabs.length) this.activate(this.tabs.includes(next.active) ? next.active : this.tabs[0]);
+      else this.create({ url: NEWTAB });
+    }
+    this.layout();
+    this.persist();
+    return true;
+  }
+
+  /** A tab in a space that is not shown. It loads there, out of sight. */
+  createInSpace(space, opts) {
+    const st = this.stashOf(space);
+    const opener = opts.openerId != null ? this.byWebContents(opts.openerId) : null;
+    const at = opener ? st.tabs.indexOf(opener) : -1;
+    const tab = new Tab(this, { ...opts, space, pinned: false, group: at >= 0 ? opener.group : null });
+    st.tabs.splice(at >= 0 ? at + 1 : st.tabs.length, 0, tab);
+    st.active ||= tab;
+    this.persist();
+    ctx.ui?.renderSpaces();
+    return tab;
+  }
+
+  closeInSpace(tab) {
+    const st = this.stash.get(tab.space);
+    const idx = st ? st.tabs.indexOf(tab) : -1;
+    if (idx < 0) return;
+    tab.closing = true;
+    this.unpair(tab);
+    st.tabs.splice(idx, 1);
+    if (st.active === tab) st.active = st.tabs[idx] || st.tabs[idx - 1] || null;
+    if (tab.group && !st.tabs.some((x) => x.group === tab.group)) st.groups.delete(tab.group);
+    if (!st.tabs.length) this.stash.delete(tab.space);
+    this.mru = this.mru.filter((x) => x !== tab);
+    tab.destroy();
+    this.emit(tab, 'closed');
+    this.persist();
+    ctx.ui?.renderSpaces();
+  }
+
+  /** Moves a tab to another space. It loads again there, with that space's sign-ins. */
+  moveToSpace(tab, space) {
+    if (tab.space === space || tab.space !== this.space) return;
+    const st = this.stashOf(space);
+    const moved = this.createInSpace(space, { url: tab.url, title: tab.title, sleeping: true });
+    moved.favicon = tab.favicon;
+    moved.muted = tab.muted;
+    moved.render();
+    st.active = moved;
+    this.close(tab, { moved: true });
+  }
+
+  /** The list of spaces changed. Tabs of a removed space are closed. */
+  onSpaces(list) {
+    ctx.spaces = list;
+    const known = (id) => list.some((s) => s.id === id);
+    let gone = [];
+    if (!known(this.space)) {
+      gone = this.tabs;
+      this.tabs = [];
+      this.groups = new Map();
+      this.switchSpace('default');
+    }
+    for (const [id, st] of [...this.stash]) {
+      if (known(id)) continue;
+      gone = gone.concat(st.tabs);
+      this.stash.delete(id);
+    }
+    for (const tab of gone) {
+      tab.closing = true;
+      tab.destroy();
+      this.emit(tab, 'closed');
+    }
+    this.mru = this.mru.filter((tb) => !gone.includes(tb));
+    this.closed = this.closed.filter((c) => known(c.space));
+    if (gone.length) this.persist();
+  }
+
+  /* ---------------- Split view ---------------- */
+
+  partner(tab) {
+    if (!tab?.pair) return null;
+    return tab.pair.l === tab ? tab.pair.r : tab.pair.l;
+  }
+
+  /** Is the tab's page on screen: the active tab, or the other half of its split view? */
+  isShown(tab) {
+    return Boolean(this.active) && (tab === this.active || (Boolean(tab.pair) && tab.pair === this.active.pair));
+  }
+
+  paintPane(tab) {
+    const cls = tab.webview?.classList;
+    if (!cls) return;
+    const shown = this.isShown(tab);
+    cls.toggle('active', shown);
+    cls.toggle('current', tab === this.active);
+    cls.toggle('side-l', shown && tab.pair?.l === tab);
+    cls.toggle('side-r', shown && tab.pair?.r === tab);
+  }
+
+  /** Puts the visible pages where they belong and hides the others. */
+  layoutPanes() {
+    for (const tab of this.allTabs()) this.paintPane(tab);
+    const pair = this.active?.pair || null;
+    const content = document.getElementById('content');
+    content.classList.toggle('split', Boolean(pair));
+    content.classList.toggle('focus-l', pair?.l === this.active && Boolean(pair));
+    content.classList.toggle('focus-r', pair?.r === this.active && Boolean(pair));
+    if (pair) content.style.setProperty('--split', String(pair.ratio));
+    for (const tab of this.tabs) tab.el.classList.toggle('beside', Boolean(pair) && tab !== this.active && tab.pair === pair);
+  }
+
+  pairUp(l, r, ratio = 0.5) {
+    if (!l || !r || l === r || l.space !== r.space) return;
+    this.unpair(l);
+    this.unpair(r);
+    const pair = { l, r, ratio };
+    l.pair = pair;
+    r.pair = pair;
+    const list = this.tabsIn(l.space);
+    if (l.pinned === r.pinned && l.space === this.space && Math.abs(list.indexOf(l) - list.indexOf(r)) !== 1) {
+      this.flip(() => {
+        this.tabs.splice(this.tabs.indexOf(r), 1);
+        r.group = l.group;
+        this.tabs.splice(this.tabs.indexOf(l) + 1, 0, r);
+        for (const id of [...this.groups.keys()]) if (!this.tabs.some((tb) => tb.group === id)) this.groups.delete(id);
+        this.renderStrip();
+      });
+    }
+    l.render();
+    r.render();
+  }
+
+  unpair(tab) {
+    const pair = tab?.pair;
+    if (!pair) return;
+    for (const tb of [pair.l, pair.r]) {
+      tb.pair = null;
+      tb.render();
+    }
+    this.layoutPanes();
+    this.persist();
+  }
+
+  swapPanes() {
+    const pair = this.active?.pair;
+    if (!pair) return;
+    [pair.l, pair.r] = [pair.r, pair.l];
+    pair.ratio = 1 - pair.ratio;
+    this.layoutPanes();
+    this.persist();
+  }
+
+  /** Shows a tab, an address or a new tab page next to the current page. */
+  openSplit({ tab = null, url = null } = {}) {
+    const base = this.active;
+    if (!base || tab === base) return;
+    const other = this.partner(base);
+    if (other && url) { // a link from one half opens in the other
+      other.navigate(url);
+      this.activate(other);
+      return;
+    }
+    const beside = tab || this.create({ url: url || NEWTAB, group: base.group }, { index: this.tabs.indexOf(base) + 1, activate: false });
+    this.pairUp(base, beside);
+    this.activate(beside);
+    this.persist();
+  }
+
+  toggleSplit() {
+    if (this.active?.pair) this.unpair(this.active);
+    else this.openSplit();
   }
 
   /* ---------------- Creating, activating, closing ---------------- */
@@ -525,6 +760,11 @@ export class TabManager {
   }
 
   create(opts = {}, { activate = true, index } = {}) {
+    const wanted = opts.space || (opts.openerId != null ? this.byWebContents(opts.openerId)?.space : null);
+    if (wanted && wanted !== this.space && ctx.spaces.some((s) => s.id === wanted)) {
+      if (!activate) return this.createInSpace(wanted, opts);
+      this.switchSpace(wanted, { fill: false });
+    }
     let group = opts.group ?? null;
     if (group == null && opts.openerId != null && !opts.pinned) {
       // Links opened from a grouped tab join its group, like Chrome.
@@ -532,7 +772,7 @@ export class TabManager {
       if (opener?.group && index === undefined) group = opener.group;
     }
     if (group && !this.groups.has(group)) group = null;
-    const tab = new Tab(this, { ...opts, group });
+    const tab = new Tab(this, { ...opts, group, space: this.space });
     let idx = Math.max(0, Math.min(this.tabs.length, index ?? this.insertIndex(opts.openerId, tab.pinned)));
     if (tab.group) idx = this.clampIntoGroup(tab.group, idx);
     else idx = this.clampOutOfGroups(idx, tab.pinned);
@@ -567,8 +807,10 @@ export class TabManager {
     return idx;
   }
 
-  activate(tab) {
+  /** focus: false when the click that chose the tab already put the focus in its page (split view). */
+  activate(tab, { focus = true } = {}) {
     if (!tab || tab.closing) return;
+    if (tab.space !== this.space) this.switchSpace(tab.space, { fill: false });
     const prev = this.active;
     if (prev === tab) return;
     this.active = tab;
@@ -576,6 +818,11 @@ export class TabManager {
     this.mru = this.mru.filter((t) => t !== tab);
     this.mru.push(tab);
     if (tab.sleeping) tab.wake();
+    const beside = this.partner(tab);
+    if (beside) {
+      beside.lastActive = tab.lastActive;
+      if (beside.sleeping) beside.wake();
+    }
     if (tab.group) {
       const g = this.groups.get(tab.group);
       if (g?.collapsed) this.setCollapsed(g, false);
@@ -583,11 +830,13 @@ export class TabManager {
     for (const t of this.tabs) {
       t.el.classList.toggle('active', t === tab);
       t.el.setAttribute('aria-selected', String(t === tab));
-      t.webview?.classList.toggle('active', t === tab);
     }
+    this.layoutPanes();
     tab.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     this.notifyActivated(tab);
+    this.keepFocus = !focus;
     this.emit(tab, 'activated', prev);
+    this.keepFocus = false;
     this.persist();
   }
 
@@ -597,21 +846,43 @@ export class TabManager {
 
   close(tab, { fromMouse = false, moved = false } = {}) {
     if (!tab || tab.closing) return;
+    if (tab.space !== this.space) {
+      this.closeInSpace(tab);
+      return;
+    }
     const idx = this.tabs.indexOf(tab);
     if (idx < 0) return;
     if (fromMouse) this.freezeWidths();
     this.hoverCard.hide(true);
     tab.closing = true;
     if (!isNewTab(tab.url) && !moved) {
-      this.closed.push({ url: tab.url, title: tab.title, pinned: tab.pinned, index: idx, group: tab.group });
+      this.closed.push({ url: tab.url, title: tab.title, pinned: tab.pinned, index: idx, group: tab.group, space: tab.space });
       if (this.closed.length > MAX_CLOSED) this.closed.shift();
     }
+    const beside = this.partner(tab);
+    this.unpair(tab);
     this.tabs.splice(idx, 1);
     this.mru = this.mru.filter((t) => t !== tab);
     tab.destroy();
     if (!this.tabs.length) {
-      ctx.api.invoke('win:close');
+      const others = [...this.stash].filter(([, st]) => st.tabs.length).map(([id]) => id);
+      if (!others.length) {
+        ctx.api.invoke('win:close');
+        return;
+      }
+      // The other spaces still have tabs, so the window stays. Closing the new tab page as well leaves the space.
+      this.active = null;
+      tab.el.remove();
+      this.groups.clear();
+      this.renderStrip();
+      this.emit(tab, 'closed');
+      if (isNewTab(tab.url) && !moved) this.switchSpace(others.includes(this.previousSpace) ? this.previousSpace : others[0]);
+      else this.create({ url: NEWTAB });
       return;
+    }
+    if (this.active === tab && beside) {
+      this.active = null;
+      this.activate(beside);
     }
     if (this.active === tab) {
       const opener = tab.openerId != null ? this.byWebContents(tab.openerId) : null;
@@ -636,9 +907,9 @@ export class TabManager {
 
   /** A tab opened for a link that turned out to be a download: close it, or show the new tab page if it is the only one. */
   releaseDownloadTab(wcId) {
-    const tab = this.tabs.find((t) => t.webview && safe(() => t.webview.getWebContentsId(), null) === wcId);
+    const tab = this.allTabs().find((t) => t.webview && safe(() => t.webview.getWebContentsId(), null) === wcId);
     if (!tab) return;
-    if (this.tabs.length > 1) this.close(tab, { moved: true }); // nothing to reopen
+    if (this.tabs.length > 1 || tab.space !== this.space) this.close(tab, { moved: true }); // nothing to reopen
     else tab.navigate(NEWTAB);
   }
 
@@ -654,6 +925,7 @@ export class TabManager {
   reopen() {
     const last = this.closed.pop();
     if (!last) return null;
+    if (last.space && last.space !== this.space) this.switchSpace(last.space, { fill: false });
     const group = last.group && this.groups.has(last.group) ? last.group : null;
     return this.create({ url: last.url, title: last.title, pinned: last.pinned, group }, { index: Math.min(last.index, this.tabs.length) });
   }
@@ -706,32 +978,34 @@ export class TabManager {
   /** Moves a tab to a new window. */
   async moveToNewWindow(tab) {
     if (this.tabs.length < 2) return;
-    const ok = await ctx.api.invoke('tab:moveToWindow', [{ url: tab.url, title: tab.title, wcId: tab.wcId }]).catch(() => false);
+    const ok = await ctx.api.invoke('tab:moveToWindow', [{ url: tab.url, title: tab.title, wcId: tab.wcId, space: tab.space }]).catch(() => false);
     if (ok) this.close(tab, { moved: true });
   }
 
   /* ---------------- Tabs dropped in from other windows ---------------- */
 
   setupDropTarget() {
-    ctx.api.on('drag:over', ({ x, title, favicon }) => this.dropPreview(x, title, favicon));
+    ctx.api.on('drag:over', ({ x, y, title, favicon }) => this.dropPreview({ x, y }, title, favicon));
     ctx.api.on('drag:leave', () => this.dropPreviewEnd());
     ctx.api.on('drag:accept', (tab) => this.acceptDrop(tab));
   }
 
-  /** Where a tab dropped at client x would go: before the first unpinned tab whose middle is right of x. */
-  dropIndexAt(x) {
+  /** Where a tab dropped at a client position would go: before the first unpinned tab whose middle is past it. */
+  dropIndexAt(at) {
+    const { start, size, offset } = this.axis;
+    const x = this.vertical ? at.y : at.x;
     const pinned = this.tabs.filter((tb) => tb.pinned).length;
     for (let i = pinned; i < this.tabs.length; i++) {
       const tb = this.tabs[i];
-      if (tb.closing || !tb.el.offsetWidth) continue;
+      if (tb.closing || !tb.el[offset]) continue;
       const r = tb.el.getBoundingClientRect();
-      if (x < r.left + r.width / 2) return i;
+      if (x < r[start] + r[size] / 2) return i;
     }
     return this.tabs.length;
   }
 
   /** A placeholder tab that opens up where the dragged tab would land. */
-  dropPreview(x, title, favicon) {
+  dropPreview(at, title, favicon) {
     if (ctx.kind !== 'normal') return;
     this.hoverCard.hide(true);
     if (!this.dropSlot) {
@@ -739,7 +1013,7 @@ export class TabManager {
       el.className = 'tab drop-slot entering';
       el.innerHTML = '<div class="tab-icon"></div><div class="tab-title"></div>';
       el.addEventListener('animationend', (e) => {
-        if (e.target === el && e.animationName === 'tab-in') el.classList.remove('entering');
+        if (e.target === el && e.animationName.startsWith('tab-in')) el.classList.remove('entering');
       });
       this.dropSlot = el;
     }
@@ -751,7 +1025,7 @@ export class TabManager {
       el.querySelector('.tab-title').textContent = title;
       el.querySelector('.tab-icon').innerHTML = /^(https?|data):/i.test(favicon || '') ? `<img src="${esc(favicon)}" alt="">` : icon('globe');
     }
-    const idx = this.dropIndexAt(x);
+    const idx = this.dropIndexAt(at);
     if (el.isConnected && idx === this.dropSlotIndex) return;
     this.dropSlotIndex = idx;
     const before = this.tabs[idx]?.el;
@@ -770,9 +1044,9 @@ export class TabManager {
     this.dropSlotTimer = setTimeout(() => el.remove(), 200);
   }
 
-  acceptDrop({ url, title, restore, x }) {
+  acceptDrop({ url, title, restore, x, y }) {
     if (ctx.kind !== 'normal' || typeof url !== 'string') return;
-    const index = this.dropSlot?.isConnected && this.dropSlotIndex >= 0 ? this.dropSlotIndex : this.dropIndexAt(x);
+    const index = this.dropSlot?.isConnected && this.dropSlotIndex >= 0 ? this.dropSlotIndex : this.dropIndexAt({ x, y });
     this.dropPreviewEnd(true);
     const tab = this.create({ url, title, restore }, { index, activate: true });
     tab.el.classList.add('arrived');
@@ -789,6 +1063,9 @@ export class TabManager {
       canReopen: this.closed.length > 0,
       kind: ctx.kind,
       group: tab.group,
+      space: tab.space,
+      paired: Boolean(tab.pair),
+      active: tab === this.active,
       groups: tab.pinned ? [] : [...this.groups.values()].map((g) => ({ id: g.id, title: g.title || this.groupLabel(g) })),
     });
     if (!action) return;
@@ -796,7 +1073,14 @@ export class TabManager {
       this.addToGroup(tab, action.slice('addToGroup:'.length));
       return;
     }
+    if (action.startsWith('toSpace:')) {
+      ctx.ui.moveTabToSpace(tab, action.slice('toSpace:'.length));
+      return;
+    }
     switch (action) {
+      case 'split': this.openSplit(tab === this.active ? {} : { tab }); break;
+      case 'unsplit': this.unpair(tab); break;
+      case 'toNewSpace': ctx.ui.editSpace(null, { moveTab: tab }); break;
       case 'newTabRight': this.create({ url: NEWTAB, group: tab.group }, { index: idx + 1 }); break;
       case 'addToNewGroup': this.createGroup([tab]); break;
       case 'removeFromGroup': this.removeFromGroup(tab); break;
@@ -821,26 +1105,51 @@ export class TabManager {
     return g.title || tn('groups.tabs', count);
   }
 
-  /** After a session restore: drop empty groups and keep the active tab visible. */
-  finishRestore() {
-    this.restoring = false;
-    for (const id of [...this.groups.keys()]) {
-      if (!this.tabs.some((tb) => tb.group === id)) this.groups.delete(id);
-    }
-    const g = this.active?.group ? this.groups.get(this.active.group) : null;
-    if (g) g.collapsed = false;
-    this.renderStrip();
-    this.layout();
-  }
-
-  restoreGroups(list) {
-    for (const g of list || []) {
+  /** Brings back a saved window: its spaces, tab groups, split views and tabs. Only the shown tab loads. */
+  restoreSession({ tabs = [], groups = [], active = 0, actives = null, space = null } = {}) {
+    const known = (id) => (ctx.spaces.some((s) => s.id === id) ? id : 'default');
+    for (const g of groups || []) {
       if (!g?.id) continue;
       const id = String(g.id);
-      this.groups.set(id, { id, title: g.title || '', color: GROUP_COLORS.includes(g.color) ? g.color : 'grey', collapsed: Boolean(g.collapsed), chip: null });
+      this.stashOf(known(g.space)).groups.set(id, { id, title: g.title || '', color: GROUP_COLORS.includes(g.color) ? g.color : 'grey', collapsed: Boolean(g.collapsed), chip: null });
       const n = Number(/^g(\d+)$/.exec(id)?.[1]);
       if (n >= nextGroup) nextGroup = n + 1;
     }
+    const halves = new Map();
+    const all = (tabs || []).map((tb) => {
+      const st = this.stashOf(known(tb.space));
+      const group = tb.group && st.groups.has(tb.group) ? tb.group : null;
+      const tab = new Tab(this, { url: tb.url, title: tb.title, pinned: tb.pinned, group, space: known(tb.space), sleeping: true, restore: tb.restore || null });
+      st.tabs.push(tab);
+      if (tb.split) {
+        const half = halves.get(tb.split.id) || {};
+        half[tb.split.side] = tab;
+        half.ratio = tb.split.ratio;
+        halves.set(tb.split.id, half);
+      }
+      return tab;
+    });
+    for (const [id, st] of [...this.stash]) {
+      if (!st.tabs.length) {
+        this.stash.delete(id);
+        continue;
+      }
+      for (const g of [...st.groups.keys()]) if (!st.tabs.some((tb) => tb.group === g)) st.groups.delete(g);
+      const last = all[actives?.[id]];
+      st.active = st.tabs.includes(last) ? last : st.tabs[0];
+    }
+    const chosen = all[Math.min(active || 0, all.length - 1)] || null;
+    this.space = space && ctx.spaces.some((s) => s.id === space) ? space : chosen?.space || 'default';
+    const shown = this.stash.get(this.space);
+    this.stash.delete(this.space);
+    if (shown) {
+      this.tabs = shown.tabs;
+      this.groups = shown.groups;
+    }
+    for (const { l, r, ratio } of halves.values()) if (l && r) this.pairUp(l, r, ratio);
+    this.renderStrip();
+    if (shown) this.activate(chosen?.space === this.space ? chosen : shown.active);
+    this.layout();
   }
 
   createGroup(tabs, { edit = true } = {}) {
@@ -1084,7 +1393,7 @@ export class TabManager {
   async moveGroupToWindow(groupId) {
     const members = this.tabs.filter((t) => t.group === groupId);
     if (!members.length || members.length === this.tabs.length) return;
-    const ok = await ctx.api.invoke('tab:moveToWindow', members.map((t) => ({ url: t.url, title: t.title }))).catch(() => false);
+    const ok = await ctx.api.invoke('tab:moveToWindow', members.map((t) => ({ url: t.url, title: t.title, space: t.space }))).catch(() => false);
     if (ok) {
       for (const t of members) this.close(t);
       this.deleteGroup(groupId);
@@ -1095,8 +1404,9 @@ export class TabManager {
 
   /** FLIP: runs a DOM change and animates every strip item from its old place. */
   flip(change) {
+    const { start, move } = this.axis;
     const items = [...this.strip.children];
-    const before = new Map(items.map((el) => [el, el.getBoundingClientRect().left]));
+    const before = new Map(items.map((el) => [el, el.getBoundingClientRect()[start]]));
     for (const el of items) {
       el.style.transition = 'none';
       el.style.transform = '';
@@ -1110,9 +1420,9 @@ export class TabManager {
     for (const el of this.strip.children) {
       const old = before.get(el);
       if (old === undefined) continue;
-      const dx = old - el.getBoundingClientRect().left;
+      const dx = old - el.getBoundingClientRect()[start];
       if (Math.abs(dx) < 0.5) continue;
-      el.style.transform = `translateX(${dx}px)`;
+      el.style.transform = move(dx);
       moved.push(el);
     }
     void this.strip.offsetWidth;
@@ -1126,6 +1436,11 @@ export class TabManager {
 
   /** Narrow tabs hide their titles / close buttons. */
   layout() {
+    if (this.vertical) {
+      this.strip.classList.remove('compact', 'tiny');
+      this.strip.style.maxWidth = '';
+      return;
+    }
     const wrap = this.strip.parentElement;
     const bar = wrap.parentElement;
     const reserved = [...bar.children].filter((c) => c !== wrap && !c.classList.contains('titlebar-fill')).reduce((sum, c) => sum + c.offsetWidth, 0);
@@ -1144,6 +1459,7 @@ export class TabManager {
 
   /** While the mouse stays on the strip after closing a tab, tabs keep their width (the next close button stays under the cursor). */
   freezeWidths() {
+    if (this.vertical) return;
     const sample = this.tabs.find((tb) => !tb.pinned && !tb.closing && tb.el.offsetWidth);
     if (!sample) return;
     this.strip.style.setProperty('--tab-max', `${sample.el.getBoundingClientRect().width}px`);
@@ -1185,17 +1501,20 @@ export class TabManager {
     d.moved = true;
     this.hoverCard.hide(true);
     ctx.ui?.closePopups();
-    const items = [...this.strip.children].filter((el) => !el.classList.contains('closing') && el.offsetWidth > 0);
+    const axis = this.axis;
+    d.axis = axis;
+    d.startScroll = this.strip[axis.scroll];
+    const items = [...this.strip.children].filter((el) => !el.classList.contains('closing') && el[axis.offset] > 0);
     d.items = items.map((el) => {
       const r = el.getBoundingClientRect();
       const tab = el.classList.contains('tab') ? this.tabs.find((tb) => tb.el === el) : null;
-      return { el, tab, group: tab ? tab.group : el.dataset.group, chip: !tab, left: r.left, width: r.width };
+      return { el, tab, group: tab ? tab.group : el.dataset.group, chip: !tab, left: r[axis.start], width: r[axis.size] };
     });
     d.from = d.items.findIndex((it) => it.el === d.tab.el);
     const self = d.items[d.from];
     const style = getComputedStyle(d.tab.el);
     d.selfWidth = self.width;
-    d.width = self.width + parseFloat(style.marginLeft) + parseFloat(style.marginRight);
+    d.width = self.width + parseFloat(style[axis.margins[0]]) + parseFloat(style[axis.margins[1]]);
     d.others = d.items.filter((it) => it.el !== d.tab.el);
     d.pinnedCount = d.others.filter((it) => it.tab?.pinned).length;
     const zone = d.items.filter((it) => (it.tab ? it.tab.pinned : false) === d.tab.pinned);
@@ -1207,7 +1526,7 @@ export class TabManager {
     d.endLeft = last === self ? self.left : last.left + last.width + 1 - d.width;
     d.target = d.from;
     // The window's only tab drags the whole window (and can be dropped into another one).
-    d.single = this.tabs.length === 1 && !d.tab.pinned && ctx.kind === 'normal';
+    d.single = this.allTabs().length === 1 && !d.tab.pinned && ctx.kind === 'normal';
     d.tab.el.setPointerCapture?.(e.pointerId);
     this.strip.classList.add('dragging');
     d.tab.el.classList.add('dragging');
@@ -1216,12 +1535,14 @@ export class TabManager {
   /** The tab leaves its strip: the main process takes over (a ghost follows the cursor, see tabdrag.js). */
   dragOut(d) {
     d.out = true;
+    cancelAnimationFrame(d.scrollFrame);
     const { tab } = d;
     ctx.api.invoke('drag:start', {
       wcId: tab.wcId,
       url: tab.url,
       title: tab.displayTitle(),
       favicon: tab.favicon || '',
+      space: tab.space,
       single: d.single,
       light: !matchMedia('(prefers-color-scheme: dark)').matches,
     }).catch(() => {});
@@ -1263,22 +1584,28 @@ export class TabManager {
       this.dragEnd(e, true);
       return;
     }
-    const dx = e.clientX - d.startX;
-    const dy = e.clientY - d.startY;
     if (!d.started) {
-      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < DRAG_THRESHOLD) return;
       this.dragStart(d, e);
     }
+    // Along the strip and across it.
+    const { axis } = d;
+    const dx = (this.vertical ? e.clientY - d.startY : e.clientX - d.startX) + this.strip[axis.scroll] - d.startScroll;
+    const dy = this.vertical ? e.clientX - d.startX : e.clientY - d.startY;
     if (d.single) {
       if (!d.out) this.dragOut(d);
       return;
     }
     // Pulled away from the strip (or out of the window): the tab leaves; coming back brings it in again.
-    const canLeave = !d.tab.pinned && ctx.kind === 'normal';
-    const away = Math.abs(dy) > DETACH_DISTANCE || e.clientX < -24 || e.clientX > window.innerWidth + 24;
+    const canLeave = !d.tab.pinned && ctx.kind === 'normal' && this.tabs.length > 1;
+    const edge = this.strip.getBoundingClientRect();
+    const away = this.vertical
+      ? e.clientX > edge.right + DETACH_DISTANCE || e.clientX < -24 || e.clientY < -24 || e.clientY > window.innerHeight + 24
+      : Math.abs(dy) > DETACH_DISTANCE || e.clientX < -24 || e.clientX > window.innerWidth + 24;
     if (d.out) {
-      const strip = this.strip.getBoundingClientRect();
-      const back = e.clientY > strip.top - 12 && e.clientY < strip.bottom + 16 && e.clientX >= 0 && e.clientX <= window.innerWidth;
+      const back = this.vertical
+        ? e.clientX > -8 && e.clientX < edge.right + 12 && e.clientY > edge.top - 12 && e.clientY <= window.innerHeight
+        : e.clientY > edge.top - 12 && e.clientY < edge.bottom + 16 && e.clientX >= 0 && e.clientX <= window.innerWidth;
       if (!back) return;
       this.dragIn(d);
     } else if (canLeave && away) {
@@ -1287,7 +1614,7 @@ export class TabManager {
     }
     // Keep the tab inside its zone (pinned or not).
     const clamped = Math.max(d.minLeft - d.selfLeft, Math.min(d.maxRight - (d.selfLeft + d.width), dx));
-    d.tab.el.style.transform = `translateX(${clamped}px)`;
+    d.tab.el.style.transform = axis.move(clamped);
     const center = d.selfLeft + d.selfWidth / 2 + clamped;
     // Slot p is where the tab would sit if inserted before others[p], in the layout without it.
     // Moving from slot i to i+1 takes passing half of others[i], so a narrow group chip and a
@@ -1328,7 +1655,23 @@ export class TabManager {
       let shift = 0;
       if (originalIndex < d.from && i >= p) shift = d.width;
       if (originalIndex > d.from && i < p) shift = -d.width;
-      it.el.style.transform = shift ? `translateX(${shift}px)` : '';
+      it.el.style.transform = shift ? axis.move(shift) : '';
+    });
+    this.autoScroll(d, e);
+  }
+
+  /** A long vertical strip scrolls while a tab is held near its end. */
+  autoScroll(d, e) {
+    cancelAnimationFrame(d.scrollFrame);
+    if (!this.vertical) return;
+    const r = this.strip.getBoundingClientRect();
+    const speed = e.clientY < r.top + 26 ? -7 : e.clientY > r.bottom - 26 ? 7 : 0;
+    if (!speed) return;
+    const { pointerId, pointerType, buttons, clientX, clientY } = e;
+    d.scrollFrame = requestAnimationFrame(() => {
+      const before = this.strip.scrollTop;
+      this.strip.scrollTop += speed;
+      if (this.drag === d && this.strip.scrollTop !== before) this.dragMove({ pointerId, pointerType, buttons, clientX, clientY });
     });
   }
 
@@ -1336,6 +1679,7 @@ export class TabManager {
     const d = this.drag;
     if (!d || e.pointerId !== d.pointerId) return;
     this.drag = null;
+    cancelAnimationFrame(d.scrollFrame);
     if (!d.started) return;
     setTimeout(() => { d.moved = false; }, 0);
     const { tab } = d;
@@ -1389,8 +1733,8 @@ export class TabManager {
     if (!s?.memorySaver) return;
     const limit = s.memorySaverMinutes * 60e3;
     const now = Date.now();
-    for (const tab of this.tabs) {
-      if (tab === this.active || tab.sleeping || tab.audible || tab.loading || tab.pinned) continue;
+    for (const tab of this.allTabs()) {
+      if (this.isShown(tab) || tab.sleeping || tab.audible || tab.loading || tab.pinned) continue;
       if (!/^https?:/i.test(tab.url)) continue;
       if (now - tab.lastActive > limit) tab.sleep();
     }
@@ -1398,9 +1742,10 @@ export class TabManager {
 
   persist() {
     // The main process asks before closing Shark with 2+ tabs, so it needs the count right away.
-    if (this.tabs.length !== this.reportedCount) {
-      this.reportedCount = this.tabs.length;
-      ctx.api.invoke('win:tabCount', this.tabs.length).catch(() => {});
+    const count = this.allTabs().length;
+    if (count !== this.reportedCount) {
+      this.reportedCount = count;
+      ctx.api.invoke('win:tabCount', count).catch(() => {});
     }
     if (ctx.kind !== 'normal') return;
     clearTimeout(this.persistTimer);
@@ -1415,10 +1760,18 @@ export class TabManager {
   }
 
   sessionState() {
+    const tabs = this.allTabs().filter((tb) => /^(https?|shark|file):/i.test(tb.url)); // what session:update keeps
+    const pairs = [...new Set(tabs.map((tb) => tb.pair).filter(Boolean))];
+    const spaces = [[this.space, this], ...this.stash];
     return {
-      tabs: this.tabs.map((tb) => ({ url: tb.url, title: tb.title, pinned: tb.pinned, group: tb.group })),
-      groups: [...this.groups.values()].map((g) => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed })),
-      active: Math.max(0, this.tabs.indexOf(this.active)),
+      tabs: tabs.map((tb) => ({
+        url: tb.url, title: tb.title, pinned: tb.pinned, group: tb.group, space: tb.space,
+        split: tb.pair ? { id: pairs.indexOf(tb.pair), side: tb.pair.l === tb ? 'l' : 'r', ratio: tb.pair.ratio } : null,
+      })),
+      groups: spaces.flatMap(([space, st]) => [...st.groups.values()].map((g) => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed, space }))),
+      active: Math.max(0, tabs.indexOf(this.active)),
+      space: this.space,
+      actives: Object.fromEntries(spaces.map(([space, st]) => [space, Math.max(0, tabs.indexOf(st.active))])),
     };
   }
 }

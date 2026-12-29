@@ -5,6 +5,7 @@
   <title data-i18n="tab.newTab">New Tab</title>
   <link rel="icon" href="/assets/logo.svg">
   <link rel="stylesheet" href="/shared/base.css">
+  <link rel="stylesheet" href="/shared/import.css">
   <link rel="stylesheet" href="newtab.css">
   <script type="module" src="newtab.js"></script>
 </head>
@@ -103,8 +104,17 @@
       <button data-bg="forest" class="sw sw-forest"><span data-i18n="ntp.bg.forest">Forest</span></button>
       <button data-bg="midnight" class="sw sw-midnight"><span data-i18n="ntp.bg.midnight">Midnight</span></button>
       <button data-bg="plain" class="sw sw-plain"><span data-i18n="ntp.bg.plain">Plain</span></button>
-      <button data-bg="custom" class="sw sw-custom" id="sw-custom"><i class="sw-plus" data-icon="image"></i><span data-i18n="ntp.bg.custom">Your image</span></button>
     </div>
+    <div class="drawer-section" data-i18n="ntp.wp.title">Your wallpapers</div>
+    <div class="wp-list" id="wp-list"></div>
+    <div class="wp-note" id="wp-note" role="status" hidden></div>
+    <label class="drawer-row" id="wp-rotate-row" hidden><span data-i18n="ntp.wp.rotate">Change automatically</span>
+      <select class="wp-select" id="wp-rotate">
+        <option value="off" data-i18n="ntp.wp.rotate.off">Off</option>
+        <option value="newtab" data-i18n="ntp.wp.rotate.newtab">Every new tab</option>
+        <option value="hour" data-i18n="ntp.wp.rotate.hour">Every hour</option>
+        <option value="day" data-i18n="ntp.wp.rotate.day">Every day</option>
+      </select></label>
     <div class="drawer-section" data-i18n="ntp.tileFont">Tile font</div>
     <div class="font-picks" id="font-picks">
       <button data-font="outfit" class="fp"><b>Aa</b><span>Outfit</span></button>

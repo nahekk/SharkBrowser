@@ -9,6 +9,7 @@ export const ctx = {
   settings: null,
   engines: {},
   bookmarks: [],
+  spaces: [], // see main/spaces.js; the first one is 'default'
   downloads: [],
   tabs: null,
   omnibox: null,
@@ -17,6 +18,11 @@ export const ctx = {
 };
 
 export const PARTITIONS = { normal: 'persist:shark', private: 'shark-private', tor: 'shark-tor' };
+
+/** The partition (cookies, site storage) that the tabs of a space use. */
+export function partitionFor(space) {
+  return ctx.kind === 'normal' && space && space !== 'default' ? `persist:shark-space-${space}` : ctx.partition;
+}
 
 export function isNewTab(url) {
   return !url || url === NEWTAB || url === 'shark://newtab' || url === 'about:blank';

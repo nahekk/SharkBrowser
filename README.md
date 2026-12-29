@@ -43,17 +43,27 @@ you're reading.
   have their own session, no extensions, no search suggestions and no Ask Claude, and support `.onion` sites.
 - **Tabs the way you like them:** groups, pinning, muting, hover cards with memory use, tab search,
   a memory saver that puts unused tabs to sleep, and dragging tabs between windows.
+- **Vertical tabs.** Move the tabs to the side of the window, where their titles stay readable.
+- **Spaces.** Separate sets of tabs, each with its own cookies and sign-ins, so a work and a private account
+  can be open on the same website at once.
+- **Split view.** Two pages side by side in one window, with a divider you can drag.
+- **Command palette** (Ctrl+Shift+P) that finds tabs, bookmarks, history, settings and commands.
+- **Reading mode** (F9) that shows only the article, in the font, size, width and colors you choose.
 - **Volume booster** up to 500%, per site or per tab.
 - **New tab page** with Shields statistics, favorites you can drag to reorder, most visited sites, a clock,
-  and backgrounds (or your own picture).
+  and backgrounds. Add your own wallpapers, move, zoom, dim and adjust each one, or let them rotate.
 - **Personalization:** themes, accent colors, fonts, density, tab style and corner shapes.
 - **Ask Claude.** A side panel that can summarize or explain the current page, or answer anything else.
   Use your own Claude account (Free, Pro or Max) or an API key. Optional, off in Tor windows, and the page
   is sent only when you ask.
 - **Downloads you can drag** from the toolbar onto a website or into another app.
+- **Import from your old browser.** Bookmarks, history and extensions from Brave, Chrome, Edge, Opera, Opera GX,
+  Vivaldi, Chromium and (bookmarks and history) Firefox. Passwords come from the CSV file that browser exports, and
+  signed-in websites from a Cookie-Editor export; short animations show each step. Shark never decrypts another
+  browser's data.
 - **Everything else a browser needs:** address bar suggestions, bookmarks bar and manager, history,
   downloads, find in page, zoom, site permissions, screen sharing, printing, screenshots, QR codes,
-  secure DNS, and import from Brave, Chrome, Edge, Vivaldi, Opera or an HTML file.
+  and secure DNS.
 - **Feels native everywhere:** the Windows title bar buttons, macOS traffic lights and full menu bar,
   and Linux packages that integrate with the desktop.
 - **English and Polish.** Switch in Settings → Appearance → Language.

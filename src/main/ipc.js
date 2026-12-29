@@ -6,7 +6,7 @@
  */
 const fs = require('node:fs');
 const { execFile } = require('node:child_process');
-const { app, ipcMain, BrowserWindow, Menu, dialog, shell, webContents, nativeTheme, clipboard, nativeImage, systemPreferences } = require('electron');
+const { app, ipcMain, BrowserWindow, Menu, dialog, shell, webContents, nativeTheme, clipboard, ClipboardItem, nativeImage, systemPreferences } = require('electron');
 const settings = require('./settings');
 const bus = require('./bus');
 const windows = require('./windows');
@@ -28,6 +28,9 @@ const print = require('./print');
 const tabdrag = require('./tabdrag');
 const volume = require('./volume');
 const cookies = require('./cookies');
+const spaces = require('./spaces');
+const reader = require('./reader');
+const wallpapers = require('./wallpapers');
 const { PAGE_HOSTS } = require('./protocol');
 const { history, pins, bookmarks, sites, stats, session: sessionData, isWebURL } = require('./data');
 
@@ -64,7 +67,7 @@ function guest(id) {
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' ? wc : null;
 }
 
-const MAX_COOKIE_TEXT = 4 * 1024 * 1024;
+const MAX_COOKIE_TEXT = 12 * 1024 * 1024;
 
 function str(value, max = 4096) {
   return typeof value === 'string' ? value.slice(0, max) : '';
@@ -91,6 +94,8 @@ function init() {
       bookmarks: bookmarks.list(),
       downloads: downloads.visibleTo(info?.kind || 'normal').slice(0, 20),
       engines: search.engines(),
+      spaces: info?.kind === 'normal' ? spaces.list() : [],
+      spaceIcons: spaces.ICONS,
     };
   });
 
@@ -145,6 +150,9 @@ function init() {
     const groupItems = groups
       .filter((g) => g && typeof g.id === 'string' && g.id !== tab?.group)
       .map((g) => ({ label: str(g.title, 60) || t('groups.unnamed'), click: pick(`addToGroup:${g.id}`) }));
+    const spaceItems = (tab?.kind === 'normal' ? spaces.list() : [])
+      .filter((s) => s.id !== tab?.space)
+      .map((s) => ({ label: s.name || t('spaces.default'), click: pick(`toSpace:${s.id}`) }));
     const template = [
       { label: t('tabmenu.new'), click: pick('newTabRight') },
       { label: t('groups.addToNew'), click: pick('addToNewGroup') },
@@ -155,6 +163,11 @@ function init() {
       { label: t('tabmenu.duplicate'), click: pick('duplicate') },
       { label: tab?.pinned ? t('tabmenu.unpin') : t('tabmenu.pin'), click: pick('togglePin') },
       { label: tab?.muted ? t('tabmenu.unmute') : t('tabmenu.mute'), click: pick('toggleMute') },
+      { type: 'separator' },
+      tab?.paired
+        ? { label: t('split.close'), click: pick('unsplit') }
+        : { label: tab?.active ? t('split.open') : t('split.withCurrent'), click: pick('split') },
+      ...(tab?.kind === 'normal' ? [{ label: t('spaces.moveTo'), submenu: [...spaceItems, ...(spaceItems.length ? [{ type: 'separator' }] : []), { label: t('spaces.newDots'), click: pick('toNewSpace') }] }] : []),
       { label: t('tabmenu.moveToWindow'), click: pick('moveToWindow'), enabled: Boolean(tab?.count > 1) && tab?.kind === 'normal' },
       { label: t('tabmenu.bookmarkAll'), click: pick('bookmarkAll'), enabled: tab?.kind === 'normal' },
       { type: 'separator' },
@@ -194,11 +207,12 @@ function init() {
       url: t.url.slice(0, 4096),
       title: str(t.title, 300),
       pinned: false,
+      space: str(t.space, 20) || null,
       restore: t.wcId ? tabdrag.stashFor(event.sender, t.wcId, t.url) : null, // keeps back/forward history
     }));
     if (!list.length) return false;
     const kind = senderKind(event);
-    await windows.createWindow({ kind, tabs: kind === 'normal' ? list : null, urls: kind === 'normal' ? [] : list.map((t) => t.url) });
+    await windows.createWindow({ kind, tabs: kind === 'normal' ? list : null, space: list[0].space, urls: kind === 'normal' ? [] : list.map((t) => t.url) });
     return true;
   });
 
@@ -225,7 +239,7 @@ function init() {
     if (!wc) return null;
     const image = await wc.capturePage();
     if (image.isEmpty()) return null;
-    clipboard.writeImage(image);
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
     return image.toDataURL();
   });
   handle('ui:saveImage', 'ui', async (event, dataURL, name) => {
@@ -251,12 +265,12 @@ function init() {
     return qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
   });
 
-  handle('ui:inputMenu', 'ui', (event, state = {}) => new Promise((resolve) => {
+  handle('ui:inputMenu', 'ui', async (event, state = {}) => {
     const t = i18n.t;
     let chosen = null;
     const pick = (action) => () => { chosen = action; };
-    const text = clipboard.readText().trim();
-    Menu.buildFromTemplate([
+    const text = (await clipboard.readText().catch(() => '')).trim();
+    const menu = Menu.buildFromTemplate([
       { label: t('ctx.undo'), role: 'undo' },
       { type: 'separator' },
       { label: t('ctx.cut'), role: 'cut', enabled: Boolean(state.hasSelection) },
@@ -264,8 +278,11 @@ function init() {
       { label: t('ctx.paste'), role: 'paste', enabled: Boolean(text) },
       { label: t('omnibox.pasteAndGo'), click: pick('pasteAndGo'), enabled: Boolean(text) && state.omnibox === true },
       { label: t('ctx.selectAll'), role: 'selectAll' },
-    ]).popup({ window: senderWindow(event), callback: () => setImmediate(() => resolve(chosen ? { action: chosen, text: text.slice(0, 4096) } : null)) });
-  }));
+    ]);
+    return new Promise((resolve) => {
+      menu.popup({ window: senderWindow(event), callback: () => setImmediate(() => resolve(chosen ? { action: chosen, text: text.slice(0, 4096) } : null)) });
+    });
+  });
 
   // Volume booster: level is 0-5 (1 = 100%), or null to read the tab's current state.
   handle('tab:volume', 'ui', (_event, id, level) => volume.set(guest(id), typeof level === 'number' ? level : null));
@@ -280,15 +297,25 @@ function init() {
     if (!info || info.kind !== 'normal' || !state || !Array.isArray(state.tabs)) return;
     const tabs = state.tabs
       .filter((t) => t && typeof t.url === 'string' && /^(https?|shark|file):/i.test(t.url))
-      .slice(0, 200)
-      .map((t) => ({ url: t.url.slice(0, 4096), title: str(t.title, 300), pinned: Boolean(t.pinned), group: typeof t.group === 'string' ? t.group.slice(0, 40) : null }));
+      .slice(0, 500)
+      .map((t) => ({
+        url: t.url.slice(0, 4096),
+        title: str(t.title, 300),
+        pinned: Boolean(t.pinned),
+        group: typeof t.group === 'string' ? t.group.slice(0, 40) : null,
+        space: spaces.has(t.space) ? t.space : spaces.DEFAULT_ID,
+        ...(t.split && Number.isInteger(t.split.id) && ['l', 'r'].includes(t.split.side)
+          ? { split: { id: t.split.id, side: t.split.side, ratio: Math.min(0.8, Math.max(0.2, Number(t.split.ratio) || 0.5)) } } : {}),
+      }));
     const COLORS = new Set(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']);
-    const groups = (Array.isArray(state.groups) ? state.groups : []).slice(0, 50)
+    const groups = (Array.isArray(state.groups) ? state.groups : []).slice(0, 100)
       .filter((g) => g && typeof g.id === 'string')
-      .map((g) => ({ id: g.id.slice(0, 40), title: str(g.title, 60), color: COLORS.has(g.color) ? g.color : 'grey', collapsed: Boolean(g.collapsed) }));
+      .map((g) => ({ id: g.id.slice(0, 40), title: str(g.title, 60), color: COLORS.has(g.color) ? g.color : 'grey', collapsed: Boolean(g.collapsed), space: spaces.has(g.space) ? g.space : spaces.DEFAULT_ID }));
+    const actives = {}; // the tab last used in every space
+    for (const s of spaces.list()) if (Number.isInteger(state.actives?.[s.id])) actives[s.id] = state.actives[s.id];
     const win = senderWindow(event);
     if (!win || windows.closing(win)) return; // answered "Close all tabs": nothing more to save
-    sessionData.setWindow(win.id, { tabs, groups, active: Number(state.active) || 0, maximized: win.isMaximized() });
+    sessionData.setWindow(win.id, { tabs, groups, active: Number(state.active) || 0, space: spaces.has(state.space) ? state.space : spaces.DEFAULT_ID, actives, maximized: win.isMaximized() });
   });
 
   handle('permission:respond', 'ui', (_event, { id, allow, remember }) => permissions.respond(Number(id), Boolean(allow), Boolean(remember)));
@@ -349,6 +376,16 @@ function init() {
     if (fs.statSync(filePaths[0]).size > MAX_COOKIE_TEXT) return { error: 'FORMAT' };
     return { text: fs.readFileSync(filePaths[0], 'utf8') };
   });
+
+  /* ---------------- Spaces ---------------- */
+  handle('spaces:add', 'ui', (_event, s) => spaces.add({ name: str(s?.name, 60), color: s?.color, icon: s?.icon }));
+  handle('spaces:update', 'ui', (_event, id, patch) => spaces.update(str(id, 20), patch && typeof patch === 'object' ? patch : {}));
+  handle('spaces:remove', 'ui', (_event, id) => spaces.remove(str(id, 20)));
+
+  /* ---------------- Reading mode ---------------- */
+  handle('reader:check', 'ui', (_event, id) => reader.check(guest(id)));
+  handle('reader:toggle', 'ui', (_event, id) => reader.toggle(guest(id)));
+  handle('reader:refresh', 'ui', (_event, id) => reader.refresh(guest(id)));
 
   /* ---------------- Tor ---------------- */
   handle('tor:status', 'page', () => tor.status());
@@ -444,7 +481,7 @@ function init() {
   handle('app:openStore', 'page', (event) => {
     if (senderKind(event) !== 'normal') return false;
     const win = windows.targetNormalWindow();
-    if (win) win.webContents.send('tab:open', { url: extensions.STORE_URL, background: false });
+    if (win) win.webContents.send('tab:open', { url: extensions.STORE_URL, background: false, space: spaces.DEFAULT_ID });
     return true;
   });
   handle('app:openExternal', 'page', (_event, url) => {
@@ -475,39 +512,20 @@ function init() {
   handle('pins:reorder', 'page', (_event, ids) => pins.reorder(Array.isArray(ids) ? ids.map((i) => str(i, 64)) : []));
   handle('favicons:get', 'page', (_event, urls) => favicons.lookup(Array.isArray(urls) ? urls.slice(0, 100).map((u) => str(u)) : []));
 
-  // Custom new tab background: a copy of the picked image, scaled down and re-encoded as JPEG,
-  // kept in the profile folder. Pages get the bytes over IPC and show them as a blob: URL.
-  const backgroundFile = () => require('node:path').join(app.getPath('userData'), 'ntp-background.jpg');
-  handle('ntp:chooseBackground', 'page', async (event) => {
+  // The user's own new tab backgrounds, see wallpapers.js.
+  handle('ntp:wallpapers', 'page', () => wallpapers.state());
+  handle('ntp:addWallpapers', 'page', async (event) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(senderWindow(event) || undefined, {
-      properties: ['openFile'],
-      filters: [{ name: 'Images', extensions: ['jpg', 'jpeg', 'png'] }],
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: i18n.t('ntp.wp.images'), extensions: wallpapers.EXTENSIONS }],
     });
-    if (canceled || !filePaths[0]) return false;
-    if (fs.statSync(filePaths[0]).size > 60 * 1024 * 1024) throw new Error('Image too large');
-    let image = nativeImage.createFromPath(filePaths[0]);
-    if (image.isEmpty()) throw new Error('Unsupported image');
-    const { width, height } = image.getSize();
-    const scale = Math.min(1, 2560 / Math.max(width, height));
-    if (scale < 1) image = image.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'best' });
-    await fs.promises.writeFile(backgroundFile(), image.toJPEG(88));
-    settings.set('newTab.backgroundVersion', (settings.get('newTab.backgroundVersion') || 0) + 1);
-    settings.set('newTab.background', 'custom');
-    return true;
+    return canceled || !filePaths.length ? null : wallpapers.add(filePaths);
   });
-  handle('ntp:background', 'page', async () => {
-    try {
-      return await fs.promises.readFile(backgroundFile());
-    } catch {
-      return null;
-    }
-  });
-  handle('ntp:clearBackground', 'page', async () => {
-    await fs.promises.rm(backgroundFile(), { force: true });
-    if (settings.get('newTab.background') === 'custom') settings.set('newTab.background', 'ocean');
-    settings.set('newTab.backgroundVersion', (settings.get('newTab.backgroundVersion') || 0) + 1);
-    return true;
-  });
+  handle('ntp:updateWallpaper', 'page', (_event, id, patch) => wallpapers.update(str(id, 64), patch));
+  handle('ntp:selectWallpaper', 'page', (_event, id) => wallpapers.select(str(id, 64)));
+  handle('ntp:rotateWallpapers', 'page', (_event, mode) => wallpapers.setRotate(str(mode, 16)));
+  handle('ntp:removeWallpaper', 'page', (_event, id) => wallpapers.remove(str(id, 64)));
+  handle('ntp:wallpaperThumb', 'page', (_event, id, bytes) => wallpapers.saveThumb(str(id, 64), bytes));
 
   /* ---------------- History ---------------- */
   handle('history:search', 'page', (_event, opts = {}) => history.search({
@@ -549,12 +567,6 @@ function init() {
     bookmarks.move(str(id, 64), Number(index) || 0);
     bookmarksChanged();
   });
-  handle('bookmarks:importSources', 'page', () => importer.available());
-  handle('bookmarks:importBrowser', 'page', (_event, browser) => {
-    const added = importer.fromBrowser(str(browser, 20));
-    bookmarksChanged();
-    return added;
-  });
   handle('bookmarks:importFile', 'page', async (event) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(senderWindow(event) || undefined, {
       properties: ['openFile'],
@@ -573,6 +585,40 @@ function init() {
     if (canceled || !filePath) return false;
     fs.writeFileSync(filePath, importer.toHtml());
     return true;
+  });
+
+  /* ---------------- Import from other browsers (Settings and the welcome window) ---------------- */
+  handle('import:sources', 'page', () => importer.sources());
+  let importing = null;
+  handle('import:run', 'page', async (event, source, what) => {
+    if (importing) throw new Error('BUSY');
+    const report = (progress) => { if (!event.sender.isDestroyed()) event.sender.send('import:progress', progress); };
+    importing = importer.run(str(source, 200), {
+      bookmarks: Boolean(what?.bookmarks),
+      history: Boolean(what?.history),
+      extensions: Array.isArray(what?.extensions) ? what.extensions.map((id) => str(id, 40)) : [],
+    }, report);
+    try {
+      return await importing;
+    } finally {
+      importing = null;
+      bookmarksChanged();
+    }
+  });
+  handle('import:cookies', 'page', async (event, from) => {
+    let text;
+    if (from === 'file') {
+      const { canceled, filePaths } = await dialog.showOpenDialog(senderWindow(event) || undefined, {
+        properties: ['openFile'],
+        filters: [{ name: 'JSON, cookies.txt', extensions: ['json', 'txt'] }, { name: '*', extensions: ['*'] }],
+      });
+      if (canceled || !filePaths[0]) return null;
+      if (fs.statSync(filePaths[0]).size > MAX_COOKIE_TEXT) return { error: 'FORMAT' };
+      text = fs.readFileSync(filePaths[0], 'utf8');
+    } else text = (await clipboard.readText()).slice(0, MAX_COOKIE_TEXT);
+    const result = await cookies.importAll(event.sender, text);
+    if (from !== 'file' && result.added) clipboard.clear(); // whoever has the copied cookies is signed in as the user
+    return result;
   });
 
   /* ---------------- Downloads ---------------- */
@@ -670,7 +716,7 @@ function init() {
   settings.events.on('changed', (key, value) => {
     if (key === 'theme') nativeTheme.themeSource = value;
     if (key === 'privacy.secureDns') sessions.applySecureDns();
-    if (key === 'appearance.density') {
+    if (key === 'appearance.density' || key === 'appearance.tabLayout') {
       windows.refreshOverlays();
       windows.refreshTrafficLights();
     }

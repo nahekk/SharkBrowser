@@ -11,8 +11,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const PAGES = new Set(['newtab', 'settings', 'history', 'bookmarks', 'downloads', 'extensions', 'passwords']);
 
 if (location.protocol === 'shark:' && PAGES.has(location.hostname) && window.top === window) {
-  const INVOKE = /^(settings|app|update|stats|topsites|pins|favicons|history|bookmarks|downloads|browsingData|sites|suggest|tor|claude|page|win|ext|engines|passwords|ntp):[A-Za-z]+$/;
-  const EVENTS = new Set(['settings:changed', 'bookmarks:changed', 'downloads:update', 'update:status', 'tor:status', 'ext:changed', 'engines:changed', 'passwords:changed']);
+  const INVOKE = /^(settings|app|update|stats|topsites|pins|favicons|history|bookmarks|downloads|browsingData|sites|suggest|tor|claude|page|win|ext|engines|passwords|ntp|import):[A-Za-z]+$/;
+  const EVENTS = new Set(['settings:changed', 'bookmarks:changed', 'downloads:update', 'update:status', 'tor:status', 'ext:changed', 'engines:changed', 'passwords:changed', 'wallpapers:changed', 'import:progress']);
 
   contextBridge.exposeInMainWorld('shark', {
     platform: process.platform,

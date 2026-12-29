@@ -147,7 +147,9 @@ async function main() {
     await settled('7-video-in-fullscreen-window');
     await exit();
     const still = await settled('8-after-video-in-fullscreen-window');
-    check(still.onTop && !still.held, 'video in a full screen window: the tabs and address bar are back on top');
+    // On Windows and Linux a full screen window hides them until the pointer reaches the top edge.
+    if (process.platform === 'darwin') check(still.onTop && !still.held, 'video in a full screen window: the tabs and address bar are back on top');
+    else check(still.top[0] < 0 && !still.held, 'video in a full screen window: the tabs and address bar are still tucked away');
     check(/\bfullscreen\b/.test(still.cls) && !/html-fullscreen/.test(still.cls), 'a window that was in full screen before the video stays in full screen');
     await ui.evaluate(`shark.invoke('win:fullscreen', false)`);
     back(await settled('9-after-window'), 'window full screen');

@@ -1,7 +1,7 @@
 'use strict';
 /*
  * Browsing sessions ("profiles"):
- *   normal  -> persist:shark   (saved to disk)
+ *   normal  -> persist:shark   (saved to disk), plus one partition per space (see spaces.js)
  *   private -> shark-private   (in memory, wiped when the last private window closes)
  *   tor     -> shark-tor       (in memory, proxied through Tor)
  * The browser UI itself runs in the default session, isolated from websites.
@@ -14,6 +14,7 @@ const downloads = require('./downloads');
 const settings = require('./settings');
 const tor = require('./tor');
 const useragent = require('./useragent');
+const spaces = require('./spaces');
 
 const PARTITIONS = { normal: 'persist:shark', private: 'shark-private', tor: 'shark-tor' };
 const configured = new Map();
@@ -54,12 +55,38 @@ async function setup(kind) {
     ses.setUserAgent(useragent.chrome(), acceptLanguages());
   }
 
+  wire(ses, kind);
+  configured.set(kind, ses);
+  return ses;
+}
+
+function wire(ses, kind) {
   ses.protocol.handle('shark', protocol.makeHandler({ allowUI: false }));
   shields.attach(ses, kind);
   permissions.attach(ses, kind);
   downloads.attach(ses, kind);
-  configured.set(kind, ses);
-  return ses;
+}
+
+const spaceSessions = new Map(); // space id -> session, without the default space
+
+/** The session of a space other than the default one. Set up on first use, before its first tab is attached. */
+function getSpace(id) {
+  if (id === spaces.DEFAULT_ID) return getSync('normal');
+  if (!spaceSessions.has(id)) {
+    const ses = session.fromPartition(spaces.partitionOf(id));
+    ses.setUserAgent(useragent.chrome(), acceptLanguages());
+    wire(ses, 'normal');
+    spaceSessions.set(id, ses);
+  }
+  return spaceSessions.get(id);
+}
+
+/** Deletes everything websites stored in a space that was removed. */
+async function forgetSpace(id) {
+  const ses = getSpace(id);
+  ses.closeAllConnections?.();
+  await ses.clearStorageData().catch(() => {});
+  await ses.clearCache().catch(() => {});
 }
 
 function getSync(kind) {
@@ -68,6 +95,7 @@ function getSync(kind) {
 
 function kindOf(ses) {
   for (const [kind, s] of configured) if (s === ses) return kind;
+  for (const s of spaceSessions.values()) if (s === ses) return 'normal';
   return null;
 }
 
@@ -83,11 +111,13 @@ async function wipe(kind) {
 }
 
 async function clearBrowsingData({ cookies = false, cache = false } = {}) {
-  const ses = await get('normal');
-  if (cookies) await ses.clearStorageData();
-  if (cache) {
-    await ses.clearCache();
-    await ses.clearCodeCaches?.({});
+  const all = [await get('normal'), ...spaces.list().filter((s) => s.id !== spaces.DEFAULT_ID).map((s) => getSpace(s.id))];
+  for (const ses of all) {
+    if (cookies) await ses.clearStorageData();
+    if (cache) {
+      await ses.clearCache();
+      await ses.clearCodeCaches?.({});
+    }
   }
 }
 
@@ -108,4 +138,4 @@ function applySecureDns() {
   }
 }
 
-module.exports = { initDefault, get, getSync, kindOf, wipe, clearBrowsingData, applySecureDns, PARTITIONS };
+module.exports = { initDefault, get, getSync, getSpace, forgetSpace, kindOf, wipe, clearBrowsingData, applySecureDns, PARTITIONS };

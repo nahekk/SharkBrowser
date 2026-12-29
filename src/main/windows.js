@@ -17,8 +17,11 @@ let introPlayed = false; // the startup animation plays in the first window only
 const TITLEBAR_HEIGHT = 40;
 const overlayColors = new Map(); // window id -> { color, symbolColor }
 
+const verticalTabs = () => require('./settings').get('appearance.tabLayout') === 'vertical';
+
 /** Title bar height: smaller in compact density, and when maximized the tabs touch the screen edge (not on macOS). */
 function titlebarHeight(win) {
+  if (verticalTabs()) return require('./settings').get('appearance.density') === 'compact' ? 37 : 43; // the toolbar is the top row
   const base = require('./settings').get('appearance.density') === 'compact' ? 36 : TITLEBAR_HEIGHT;
   return !isMac && win && !win.isDestroyed() && win.isMaximized() && !win.isFullScreen() ? base - 6 : base;
 }
@@ -29,6 +32,7 @@ function titlebarHeight(win) {
  * and the buttons are about 13 px tall.
  */
 function trafficLights() {
+  if (verticalTabs()) return require('./settings').get('appearance.density') === 'compact' ? { x: 13, y: 12 } : { x: 14, y: 15 };
   return require('./settings').get('appearance.density') === 'compact' ? { x: 13, y: 14 } : { x: 14, y: 16 };
 }
 
@@ -121,7 +125,7 @@ async function createWindow(opts = {}) {
   const info = {
     win,
     kind,
-    init: { urls: opts.urls || [], tabs: opts.tabs || null, groups: opts.groups || [], active: opts.active || 0, intro: !introPlayed && kind === 'normal' },
+    init: { urls: opts.urls || [], tabs: opts.tabs || null, groups: opts.groups || [], active: opts.active || 0, space: opts.space || null, actives: opts.actives || null, intro: !introPlayed && kind === 'normal' },
     tabCount: 0, // reported by the UI (win:tabCount)
     allowClose: false, // set once the close dialog has been answered
     unresponsive: false,
@@ -259,7 +263,7 @@ async function openNormal({ urls = [] } = {}) {
   for (const [i, w] of restored.entries()) {
     // New URLs open in the last window, after its restored tabs (a window that is still loading can't take tab:open yet).
     const extra = i === restored.length - 1 ? urls : [];
-    last = await createWindow({ kind: 'normal', tabs: w.tabs, groups: w.groups, active: w.active, maximized: w.maximized, urls: extra });
+    last = await createWindow({ kind: 'normal', tabs: w.tabs, groups: w.groups, active: w.active, space: w.space, actives: w.actives, maximized: w.maximized, urls: extra });
   }
   return last;
 }
@@ -382,6 +386,6 @@ function closing(win) {
 }
 
 module.exports = {
-  createWindow, openNormal, infoFor, openUrls, uiReady, focusAny, count, all, setQuitting, targetNormalWindow, setOverlayColors, refreshOverlays, refreshTrafficLights, titlebarHeight, TITLEBAR_HEIGHT,
+  createWindow, openNormal, infoFor, openUrls, uiReady, focusAny, count, all, setQuitting, targetNormalWindow, setOverlayColors, refreshOverlays, refreshTrafficLights, titlebarHeight, verticalTabs, TITLEBAR_HEIGHT,
   setTabCount, requestQuit, resolveClose, closeNow, closing,
 };
